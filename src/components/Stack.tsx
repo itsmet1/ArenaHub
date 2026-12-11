@@ -11,7 +11,7 @@ const nodes: { id: NodeId; label: string; x: number; y: number }[] = [
   { id: 'redis', label: 'Redis', x: 660, y: 260 },
   { id: 'ws', label: 'WebSockets', x: 360, y: 320 },
   { id: 'obs', label: 'OBS', x: 660, y: 420 },
-  { id: 'stream', label: 'YouTube / Twitch', x: 60, y: 420 },
+  { id: 'stream', label: 'MediaMTX', x: 60, y: 420 },
 ]
 
 const links: { from: NodeId; to: NodeId; d: string; dur: string }[] = [
@@ -30,8 +30,8 @@ const rows: { id: NodeId; layer: string; tech: string; why: string }[] = [
   { id: 'postgres', layer: 'Database', tech: 'PostgreSQL', why: 'Teams, fixtures, results, history' },
   { id: 'redis', layer: 'Pub/Sub', tech: 'Redis', why: 'Fan-out score updates across servers' },
   { id: 'ws', layer: 'Realtime', tech: 'WebSockets', why: 'Push scores to viewers instantly' },
-  { id: 'obs', layer: 'Capture', tech: 'OBS', why: 'Camera feed to the stream service' },
-  { id: 'stream', layer: 'Streaming', tech: 'YouTube / Twitch', why: 'Free, reliable hosted video — embedded' },
+  { id: 'obs', layer: 'Capture', tech: 'OBS / Browser', why: 'Camera or screen feed to the media server' },
+  { id: 'stream', layer: 'Streaming', tech: 'MediaMTX', why: 'RTMP/WHIP ingest, WebRTC + HLS out, replays' },
 ]
 
 export function Stack() {
@@ -44,7 +44,7 @@ export function Stack() {
         <SectionHead
           tag="Technology"
           title="The stack"
-          kicker="We don't build video infrastructure — we link to existing streaming services and spend effort on the tournament logic."
+          kicker="Video runs on our own MediaMTX server: OBS or a browser pushes in, viewers pull sub-second WebRTC or HLS, and every match is recorded for replay."
         />
 
         <div className="grid gap-8 lg:grid-cols-12">

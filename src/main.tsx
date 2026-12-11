@@ -1,10 +1,50 @@
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { App } from './App'
+import { Cursor } from '@/components/Cursor'
+import { LiveHub } from '@/streaming/pages/LiveHub'
+import { NewChannel } from '@/streaming/pages/NewChannel'
+import { Watch } from '@/streaming/pages/Watch'
+import { Studio } from '@/streaming/pages/Studio'
 import './index.css'
+
+/** Scroll to top on page change, or to the #section when the URL has one. */
+function ScrollManager() {
+  const { pathname, hash } = useLocation()
+  useEffect(() => {
+    if (hash) {
+      requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView())
+    } else {
+      window.scrollTo(0, 0)
+    }
+  }, [pathname, hash])
+  return null
+}
+
+function Shell() {
+  return (
+    <>
+      <ScrollManager />
+      <Cursor />
+      <Outlet />
+    </>
+  )
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<App />} />
+          <Route path="live" element={<LiveHub />} />
+          <Route path="live/new" element={<NewChannel />} />
+          <Route path="live/:slug" element={<Watch />} />
+          <Route path="studio/:slug" element={<Studio />} />
+          <Route path="*" element={<App />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   </StrictMode>,
 )

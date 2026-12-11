@@ -61,7 +61,7 @@ export function LiveMatch() {
       <SectionHead
         tag="Live scores + streaming"
         title="Matchday"
-        kicker="Scorers push events from the console. Every viewer's scoreboard updates instantly over WebSockets, next to the linked stream. Try it."
+        kicker="Scorers push events from the console. Every viewer's scoreboard updates instantly over WebSockets, on top of the live stream. Try it."
       />
 
       <div className="grid gap-4 lg:grid-cols-12">
@@ -112,7 +112,7 @@ export function LiveMatch() {
           </AnimatePresence>
 
           <span className="absolute bottom-4 right-6 hidden font-mono text-[10px] uppercase tracking-widest text-background/70 md:block">
-            OBS → YouTube Live · embedded
+            OBS → ArenaHub Media · WebRTC
           </span>
         </div>
 

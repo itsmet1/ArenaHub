@@ -1,0 +1,64 @@
+# ArenaHub media server (MediaMTX https://github.com/bluenviron/mediamtx, keys match v1.22 defaults)
+#
+#   Ingest  : RTMP :1935 (OBS, vMix, phones) · SRT :8890 · WebRTC/WHIP :8889 (browser studio)
+#   Playback: WebRTC/WHEP :8889 (sub-second) · Low-latency HLS :8888 (fallback, keeps AAC audio)
+#   Replays : fMP4 recordings served by the playback server :9996
+#
+# Every publish / read is authorised by the ArenaHub API (POST /api/v1/media/auth).
+
+logLevel: info
+
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8000/api/v1/media/auth
+# The control API / metrics bypass the hook, so they must only listen on localhost.
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+api: true
+apiAddress: 127.0.0.1:9997
+
+playback: true
+playbackAddress: :9996
+playbackAllowOrigins: ["*"]
+
+rtsp: false
+
+# Not used by ArenaHub (experimental; would also generate auto.key / auto.crt).
+moq: false
+
+rtmp: true
+rtmpAddress: :1935
+
+srt: true
+srtAddress: :8890
+
+hls: true
+hlsAddress: :8888
+hlsAllowOrigins: ["*"]
+hlsVariant: lowLatency
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
+
+webrtc: true
+webrtcAddress: :8889
+webrtcAllowOrigins: ["*"]
+webrtcLocalUDPAddress: :8189
+# Viewers behind strict NATs need a STUN/TURN server in production, e.g.:
+# webrtcICEServers2:
+#   - url: stun:stun.l.google.com:19302
+webrtcICEServers2: []
+
+pathDefaults:
+  record: false
+  recordPath: ./recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 7d
+
+paths:
+  # One path per channel: live/<slug>. The API adds a named config per channel
+  # (live/<slug> with record: true|false), which takes precedence over this regex.
+  "~^live/[a-z0-9-]+$":
+    source: publisher
