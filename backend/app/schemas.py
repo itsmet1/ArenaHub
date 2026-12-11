@@ -1,8 +1,243 @@
+"""Request and response shapes (Pydantic). Validation happens here."""
 from datetime import datetime
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from .models import MatchStatus, Role, TeamStatus, TournamentFormat, TournamentStatus
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---------- Auth & users ----------
+class RegisterIn(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: EmailStr
+    password: str = Field(min_length=6, max_length=128)
+    # Self sign-up can only pick these two; admin assigns organizer/scorer/admin.
+    role: Literal["viewer", "captain"] = "viewer"
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserOut(ORM):
+    id: int
+    name: str
+    email: str
+    role: Role
+    is_active: bool
+
+
+class UserBrief(ORM):
+    id: int
+    name: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class RoleUpdate(BaseModel):
+    role: Role
+
+
+# ---------- Tournaments ----------
+class TournamentIn(BaseModel):
+    name: str = Field(min_length=3, max_length=150)
+    sport: str = Field(min_length=2, max_length=50)
+    category: Literal["sports", "esports"] = "sports"
+    format: TournamentFormat
+    start_date: str | None = None
+    end_date: str | None = None
+    venue: str | None = None
+    max_teams: int = Field(default=8, ge=2, le=64)
+    min_squad: int = Field(default=1, ge=1, le=50)
+    max_squad: int = Field(default=20, ge=1, le=50)
+    rules: str | None = None
+    points_win: int = Field(default=3, ge=0, le=10)
+    points_draw: int = Field(default=1, ge=0, le=10)
+    points_loss: int = Field(default=0, ge=0, le=10)
+
+    @model_validator(mode="after")
+    def check_squad(self):
+        if self.min_squad > self.max_squad:
+            raise ValueError("min_squad can't be larger than max_squad")
+        return self
+
+
+class TournamentUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=3, max_length=150)
+    start_date: str | None = None
+    end_date: str | None = None
+    venue: str | None = None
+    rules: str | None = None
+    max_teams: int | None = Field(default=None, ge=2, le=64)
+
+    @field_validator("name", "max_teams")
+    @classmethod
+    def _not_null(cls, v):
+        # Leaving a field out means "don't change it"; an explicit null can't clear a required field.
+        if v is None:
+            raise ValueError("can't be empty")
+        return v
+
+
+class StatusUpdate(BaseModel):
+    status: TournamentStatus
+
+
+class TournamentOut(ORM):
+    id: int
+    name: str
+    sport: str
+    category: str
+    format: TournamentFormat
+    status: TournamentStatus
+    start_date: str | None
+    end_date: str | None
+    venue: str | None
+    max_teams: int
+    min_squad: int
+    max_squad: int
+    rules: str | None
+    points_win: int
+    points_draw: int
+    points_loss: int
+    organizer: UserBrief
+    champion_team_id: int | None
+    approved_teams: int = 0
+    pending_teams: int = 0
+    created_at: datetime
+
+
+# ---------- Teams ----------
+class PlayerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    jersey_number: int | None = Field(default=None, ge=0, le=999)
+    position: str | None = Field(default=None, max_length=50)
+
+
+class PlayerOut(ORM):
+    id: int
+    name: str
+    jersey_number: int | None
+    position: str | None
+
+
+class TeamIn(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    players: list[PlayerIn]
+
+
+class TeamReview(BaseModel):
+    decision: Literal["approved", "rejected", "changes_requested"]
+    note: str | None = None
+
+
+class TeamOut(ORM):
+    id: int
+    tournament_id: int
+    name: str
+    status: TeamStatus
+    review_note: str | None
+    captain: UserBrief
+    players: list[PlayerOut]
+    created_at: datetime
+
+
+class TeamBrief(ORM):
+    id: int
+    name: str
+
+
+# ---------- Matches ----------
+class MatchOut(ORM):
+    id: int
+    tournament_id: int
+    round: int
+    round_name: str
+    position: int
+    home_team: TeamBrief | None
+    away_team: TeamBrief | None
+    home_score: int | None
+    away_score: int | None
+    winner_team_id: int | None
+    status: MatchStatus
+    is_bye: bool
+    scheduled_at: str | None
+    venue: str | None
+    scorer: UserBrief | None
+    next_match_id: int | None
+
+
+class MatchWithTournament(MatchOut):
+    tournament_name: str
+
+
+class MatchUpdate(BaseModel):
+    scheduled_at: str | None = None
+    venue: str | None = None
+    scorer_id: int | None = None
+
+
+class ResultIn(BaseModel):
+    home_score: int = Field(ge=0, le=999)
+    away_score: int = Field(ge=0, le=999)
+    # Knockout only: needed when the score is level (e.g. decided on penalties).
+    winner_team_id: int | None = None
+
+
+class GenerateFixturesIn(BaseModel):
+    shuffle: bool = False
+    double_round_robin: bool = False
+
+
+# ---------- Standings ----------
+class StandingRow(BaseModel):
+    team_id: int
+    team_name: str
+    played: int = 0
+    won: int = 0
+    drawn: int = 0
+    lost: int = 0
+    goals_for: int = 0
+    goals_against: int = 0
+    goal_difference: int = 0
+    points: int = 0
+
+
+class StatLeader(BaseModel):
+    team_name: str
+    value: int
+
+
+class StandingsOut(BaseModel):
+    table: list[StandingRow]
+    most_wins: StatLeader | None
+    best_attack: StatLeader | None
+    best_defence: StatLeader | None
+    matches_played: int
+    matches_total: int
+
+
+# ---------- Notifications ----------
+class NotificationOut(ORM):
+    id: int
+    type: str
+    message: str
+    link: str | None
+    is_read: bool
+    created_at: datetime
+
+
+# ---------- Live streaming ----------
 Sport = Literal["football", "cricket", "esports", "other"]
 
 
