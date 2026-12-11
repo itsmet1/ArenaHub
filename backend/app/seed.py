@@ -1,7 +1,7 @@
 """Fill the database with demo data.
 
 Run from the backend folder:  python -m app.seed
-This DELETES the existing database tables and starts fresh.
+This DELETES the existing database tables (streaming channels too) and starts fresh.
 
 Demo accounts (password for all: arena123):
   admin@arenahub.dev      Admin
@@ -12,6 +12,7 @@ Demo accounts (password for all: arena123):
 """
 from .database import Base, SessionLocal, engine
 from .models import (
+    Channel,
     Player,
     Role,
     Team,
@@ -128,6 +129,13 @@ def run():
                     status=status, players=squad(5, i * 5)))
         notify(db, organizer.id, "team_registered",
                f"{name} registered for {val.name} and is waiting for approval.", f"/tournaments/{val.id}")
+
+    # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
+    db.add(Channel(
+        slug="campus-cup-live", title="Campus Cup · Live", sport="football",
+        description="Matchday streams from the UIU Turf.", home_team="CS Dept", away_team="Mech",
+        owner_id=organizer.id,
+    ))
 
     db.commit()
     db.close()

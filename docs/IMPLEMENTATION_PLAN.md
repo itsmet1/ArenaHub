@@ -295,7 +295,8 @@ ArenaHub streams video itself through **MediaMTX** (`media/mediamtx.yml`). See `
 - **Overlay**: scoreboard (teams, score, clock/period) driven from the studio, drawn on the player.
 - **Replays**: per-channel recording toggle → fMP4 segments, listed and played from the watch page (kept 7 days).
 - **Status**: live flag, uptime, viewer count and codecs read from the MediaMTX control API.
-- **Next**: bind channels to `matches` (scorer events drive the overlay over WebSockets instead of polling), replace manage tokens with organizer/scorer permissions, TURN server + TLS for production, thumbnails.
+- **Done**: channels are owned by user accounts (organizer/scorer/admin create; owner or admin manages).
+- **Next**: bind channels to `matches` (scorer events drive the overlay over WebSockets instead of polling), TURN server + TLS for production, thumbnails.
 
 ### 5.7 Notifications
 - Created by services on domain events (team status, fixture published, reschedule, result confirmed, scorer assigned, organizer approved).

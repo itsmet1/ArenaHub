@@ -2,9 +2,8 @@ import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { ArrowUpRight, Radio } from 'lucide-react'
 import { api, type Channel } from '@/lib/api'
-import { manageTokens } from '@/lib/manageTokens'
 import { cn } from '@/lib/utils'
-import { ErrorBar, LiveBadge, Page, SPORT_IMAGE, Tag, ViewerBadge, timeAgo, usePoll, useNow } from '../ui'
+import { ErrorBar, LiveBadge, Page, SPORT_IMAGE, Tag, ViewerBadge, timeAgo, usePoll, useNow } from '@/app/ui'
 
 export function LiveHub() {
   const { data, error } = usePoll(api.listChannels, 5000)
@@ -92,7 +91,6 @@ export function LiveHub() {
 
 function ChannelCard({ c, now }: { c: Channel; now: number }) {
   const live = c.status.live
-  const mine = Boolean(manageTokens.get(c.slug))
   const sb = c.scoreboard
   return (
     <article className="group relative flex h-full flex-col border-2 border-foreground bg-background transition-colors hover:bg-foreground hover:text-background">
@@ -124,14 +122,14 @@ function ChannelCard({ c, now }: { c: Channel; now: number }) {
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
         <span className="font-mono text-[10px] uppercase tracking-widest opacity-60">
-          {c.sport} · {live ? 'Streaming now' : `Last live ${timeAgo(c.last_live_at, now)}`}
+          {c.sport} · {live ? 'Streaming now' : `Last live ${timeAgo(c.last_live_at, now)}`} · {c.owner.name}
         </span>
         <h2 className="display text-4xl">{c.title}</h2>
         <div className="mt-auto flex items-center justify-between pt-2 font-mono text-xs font-bold uppercase tracking-widest">
           <span className="flex items-center gap-1">
             Watch <ArrowUpRight className="size-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
           </span>
-          {mine ? (
+          {c.can_manage ? (
             <Link to={`/studio/${c.slug}`} className="relative z-20 bg-primary px-2 py-1 text-primary-foreground hover:bg-background hover:text-foreground">
               Studio
             </Link>

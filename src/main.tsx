@@ -7,6 +7,9 @@ import { LiveHub } from '@/streaming/pages/LiveHub'
 import { NewChannel } from '@/streaming/pages/NewChannel'
 import { Watch } from '@/streaming/pages/Watch'
 import { Studio } from '@/streaming/pages/Studio'
+import { Login } from '@/app/pages/Login'
+import { Register } from '@/app/pages/Register'
+import { AuthProvider } from '@/lib/auth'
 import './index.css'
 
 /** Scroll to top on page change, or to the #section when the URL has one. */
@@ -35,16 +38,20 @@ function Shell() {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<App />} />
-          <Route path="live" element={<LiveHub />} />
-          <Route path="live/new" element={<NewChannel />} />
-          <Route path="live/:slug" element={<Watch />} />
-          <Route path="studio/:slug" element={<Studio />} />
-          <Route path="*" element={<App />} />
-        </Route>
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route element={<Shell />}>
+            <Route index element={<App />} />
+            <Route path="live" element={<LiveHub />} />
+            <Route path="live/new" element={<NewChannel />} />
+            <Route path="live/:slug" element={<Watch />} />
+            <Route path="studio/:slug" element={<Studio />} />
+            <Route path="login" element={<Login />} />
+            <Route path="register" element={<Register />} />
+            <Route path="*" element={<App />} />
+          </Route>
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 )

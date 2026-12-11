@@ -4,7 +4,7 @@ import { Maximize, Volume2, VolumeX, Zap, ShieldCheck, X, Loader2 } from 'lucide
 import type { Channel, Recording, Scoreboard } from '@/lib/api'
 import { whepPlay } from '@/lib/webrtc'
 import { cn } from '@/lib/utils'
-import { LiveBadge, SPORT_IMAGE, ViewerBadge, timeAgo } from './ui'
+import { LiveBadge, SPORT_IMAGE, ViewerBadge, timeAgo } from '@/app/ui'
 
 type Delivery = 'webrtc' | 'hls'
 type State = 'connecting' | 'playing' | 'buffering'

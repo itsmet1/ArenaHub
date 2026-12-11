@@ -1,6 +1,5 @@
 """Database tables (SQLAlchemy ORM models)."""
 import enum
-import hashlib
 import re
 import secrets
 from datetime import datetime, timezone
@@ -171,16 +170,8 @@ class Notification(Base):
 
 
 # ---------- Live streaming ----------
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
 def new_stream_key() -> str:
     return "ah_" + secrets.token_urlsafe(24)
-
-
-def new_manage_token() -> str:
-    return "mt_" + secrets.token_urlsafe(32)
 
 
 def slugify(title: str) -> str:
@@ -191,8 +182,7 @@ def slugify(title: str) -> str:
 class Channel(Base):
     """A broadcast channel. One channel = one ingest path `live/<slug>` on the media server.
 
-    Until user accounts exist (Sprint 1 of the plan), ownership is proven with a
-    manage token returned once at creation. Replace with `owner_id` when auth lands.
+    Owned by the organizer/scorer who created it; the owner or an admin manages it.
     """
 
     __tablename__ = "channels"
@@ -212,12 +202,14 @@ class Channel(Base):
     scoreboard_visible: Mapped[bool] = mapped_column(Boolean, default=True)
 
     stream_key: Mapped[str] = mapped_column(String(64), default=new_stream_key)
-    manage_token_hash: Mapped[str] = mapped_column(String(64))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     record: Mapped[bool] = mapped_column(Boolean, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     last_live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    owner: Mapped[User] = relationship()
 
     @property
     def media_path(self) -> str:

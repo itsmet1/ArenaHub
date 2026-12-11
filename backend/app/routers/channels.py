@@ -1,15 +1,14 @@
-import secrets
 from typing import List, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
 from ..database import get_db
 from ..services.media import LiveStatus, MediaClient, get_media
-from ..models import Channel, hash_token, new_manage_token, new_stream_key, slugify, utcnow
+from ..models import Channel, Role, User, new_stream_key, slugify, utcnow
 from ..schemas import (
     ChannelCreate,
     ChannelCreated,
@@ -21,16 +20,24 @@ from ..schemas import (
     PlaybackUrls,
     Recording,
     Scoreboard,
+    UserBrief,
 )
+from ..security import get_current_user, get_optional_user, require_roles
 
 router = APIRouter(prefix="/channels", tags=["channels"])
 
 WHIP_USER = "publisher"
 
 
-def to_out(ch: Channel, st: LiveStatus, s: Settings) -> ChannelOut:
+def can_manage(user: Optional[User], ch: Channel) -> bool:
+    return user is not None and (user.role == Role.admin or user.id == ch.owner_id)
+
+
+def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None) -> ChannelOut:
     return ChannelOut(
         slug=ch.slug,
+        owner=UserBrief.model_validate(ch.owner),
+        can_manage=can_manage(user, ch),
         title=ch.title,
         sport=ch.sport,  # type: ignore[arg-type]
         description=ch.description,
@@ -83,20 +90,28 @@ def get_channel(slug: str, db: Session = Depends(get_db)) -> Channel:
 
 def owned_channel(
     ch: Channel = Depends(get_channel),
-    x_manage_token: Optional[str] = Header(default=None),
+    user: User = Depends(get_current_user),
 ) -> Channel:
-    if not x_manage_token or not secrets.compare_digest(hash_token(x_manage_token), ch.manage_token_hash):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing or invalid manage token")
+    """The channel, if the logged-in user owns it (or is an admin)."""
+    if not can_manage(user, ch):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only this channel's owner can do this")
     return ch
 
 
 @router.get("", response_model=ChannelList)
 async def list_channels(
+    mine: bool = False,
     db: Session = Depends(get_db),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
+    user: Optional[User] = Depends(get_optional_user),
 ):
-    channels = db.scalars(select(Channel).order_by(Channel.created_at.desc()).limit(200)).all()
+    query = select(Channel).order_by(Channel.created_at.desc()).limit(200)
+    if mine:
+        if user is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Log in to see your channels")
+        query = query.where(Channel.owner_id == user.id)
+    channels = db.scalars(query).all()
     statuses = await media.all_statuses()
     items = []
     for ch in channels:
@@ -104,7 +119,7 @@ async def list_channels(
             st = LiveStatus(reachable=False)
         else:
             st = statuses.get(ch.media_path) or LiveStatus()
-        items.append(to_out(ch, st, s))
+        items.append(to_out(ch, st, s, user))
     # Live channels first, then most recently live, then newest.
     items.sort(key=lambda c: (not c.status.live, -(c.last_live_at or c.created_at).timestamp()))
     return ChannelList(items=items)
@@ -116,8 +131,8 @@ async def create_channel(
     db: Session = Depends(get_db),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
+    user: User = Depends(require_roles(Role.organizer, Role.scorer)),
 ):
-    token = new_manage_token()
     ch = Channel(
         slug=slugify(body.title),
         title=body.title.strip(),
@@ -126,13 +141,13 @@ async def create_channel(
         home_team=body.home_team.strip(),
         away_team=body.away_team.strip(),
         record=body.record,
-        manage_token_hash=hash_token(token),
+        owner_id=user.id,
     )
     db.add(ch)
     db.commit()
     await media.set_recording(ch.media_path, ch.record)
     st = await media.path_status(ch.media_path)
-    return ChannelCreated(channel=to_out(ch, st, s), manage_token=token, ingest=ingest_for(ch, s))
+    return ChannelCreated(channel=to_out(ch, st, s, user), ingest=ingest_for(ch, s))
 
 
 @router.get("/{slug}", response_model=ChannelOut)
@@ -140,8 +155,9 @@ async def read_channel(
     ch: Channel = Depends(get_channel),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
+    user: Optional[User] = Depends(get_optional_user),
 ):
-    return to_out(ch, await media.path_status(ch.media_path), s)
+    return to_out(ch, await media.path_status(ch.media_path), s, user)
 
 
 @router.patch("/{slug}", response_model=ChannelOut)
@@ -151,6 +167,7 @@ async def update_channel(
     db: Session = Depends(get_db),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
 ):
     data = body.model_dump(exclude_unset=True)
     if "clock_label" in data:
@@ -161,7 +178,7 @@ async def update_channel(
     db.commit()
     if "record" in data and data["record"] is not None:
         await media.set_recording(ch.media_path, ch.record)
-    return to_out(ch, await media.path_status(ch.media_path), s)
+    return to_out(ch, await media.path_status(ch.media_path), s, user)
 
 
 @router.delete("/{slug}", status_code=status.HTTP_204_NO_CONTENT)
