@@ -1,6 +1,6 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarDays, MapPin, Pencil, Trophy, UserPlus } from 'lucide-react'
+import { CalendarDays, MapPin, Pencil, RotateCw, Trophy, UserPlus } from 'lucide-react'
 import {
   ApiError,
   can,
@@ -55,20 +55,32 @@ export function TournamentDetail() {
       </Page>
     )
   }
-  return <Detail bundle={data} reload={reload} tab={params.get('tab') as Tab | null} setTab={(tab) => setParams({ tab }, { replace: true })} />
+  return (
+    <Detail
+      bundle={data}
+      reload={reload}
+      // Data is on screen but the latest refresh failed: say so instead of silently showing stale data.
+      refreshError={error}
+      tab={params.get('tab') as Tab | null}
+      setTab={(tab) => setParams({ tab }, { replace: true })}
+    />
+  )
 }
 
 function Detail({
   bundle: { t, teams, matches },
   reload,
+  refreshError,
   tab: requested,
   setTab,
 }: {
   bundle: Bundle
   reload: () => void
+  refreshError: Error | null
   tab: Tab | null
   setTab: (t: Tab) => void
 }) {
+  const tabRefs = useRef(new Map<Tab, HTMLButtonElement>())
   const { user } = useAuth()
   const owner = can.ownTournament(user, t)
   const knockout = t.format === 'knockout'
@@ -84,6 +96,23 @@ function Detail({
     knockout ? { key: 'bracket', label: 'Bracket' } : { key: 'table', label: 'Table' },
   ]
   const tab: Tab = tabs.some((x) => x.key === requested) ? (requested as Tab) : 'overview'
+
+  // WAI-ARIA tabs: arrow keys move between tabs, Home/End jump to the ends.
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    // Use the focused tab itself (not render state) so repeated key presses never act on a stale tab.
+    const i = tabs.findIndex((x) => `tab-${x.key}` === e.currentTarget.id)
+    const target =
+      e.key === 'ArrowRight' ? (i + 1) % tabs.length
+      : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? tabs.length - 1
+      : -1
+    if (target < 0) return
+    e.preventDefault()
+    const next = tabs[target].key
+    setTab(next)
+    tabRefs.current.get(next)?.focus()
+  }
 
   return (
     <Page>
@@ -125,6 +154,20 @@ function Detail({
       </div>
 
       <Container className="gap-6">
+        {refreshError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-primary px-4 py-3 text-primary-foreground">
+            <span className="font-mono text-xs font-bold uppercase tracking-widest">
+              Couldn't refresh: {refreshError.message}. Showing the last loaded data.
+            </span>
+            <button
+              type="button"
+              onClick={reload}
+              className="flex items-center gap-2 border-2 border-foreground px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background"
+            >
+              <RotateCw className="size-3.5" aria-hidden /> Retry
+            </button>
+          </div>
+        ) : null}
         {myTeam ? (
           <div className="flex flex-wrap items-center gap-3 border-2 border-accent bg-accent/10 px-4 py-3">
             <span className="font-mono text-xs uppercase tracking-widest">Your team</span>
@@ -153,9 +196,17 @@ function Detail({
           {tabs.map((x) => (
             <button
               key={x.key}
+              ref={(el) => {
+                if (el) tabRefs.current.set(x.key, el)
+                else tabRefs.current.delete(x.key)
+              }}
+              id={`tab-${x.key}`}
               role="tab"
               type="button"
               aria-selected={tab === x.key}
+              aria-controls="tournament-tabpanel"
+              tabIndex={tab === x.key ? 0 : -1}
+              onKeyDown={onTabKey}
               onClick={() => setTab(x.key)}
               className={cn(
                 'px-4 py-3 font-mono text-xs font-bold uppercase tracking-widest transition-colors',
@@ -167,7 +218,7 @@ function Detail({
           ))}
         </div>
 
-        <div role="tabpanel">
+        <div role="tabpanel" id="tournament-tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
           {tab === 'overview' ? <Overview t={t} matches={matches} owner={owner} reload={reload} /> : null}
           {tab === 'teams' ? (
             teams.length ? (
