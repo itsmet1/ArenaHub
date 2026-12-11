@@ -1,19 +1,176 @@
+"""Database tables (SQLAlchemy ORM models)."""
+import enum
 import hashlib
 import re
 import secrets
 from datetime import datetime, timezone
-from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .db import Base
+from .database import Base
 
 
-def utcnow() -> datetime:
+def utcnow():
     return datetime.now(timezone.utc)
 
 
+class Role(str, enum.Enum):
+    admin = "admin"
+    organizer = "organizer"
+    captain = "captain"
+    scorer = "scorer"
+    viewer = "viewer"
+
+
+class TournamentFormat(str, enum.Enum):
+    knockout = "knockout"
+    league = "league"
+
+
+class TournamentStatus(str, enum.Enum):
+    draft = "draft"
+    registration_open = "registration_open"
+    registration_closed = "registration_closed"
+    in_progress = "in_progress"
+    completed = "completed"
+
+
+class TeamStatus(str, enum.Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    changes_requested = "changes_requested"
+
+
+class MatchStatus(str, enum.Enum):
+    scheduled = "scheduled"
+    completed = "completed"
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[Role] = mapped_column(Enum(Role), default=Role.viewer)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Tournament(Base):
+    __tablename__ = "tournaments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(150))
+    sport: Mapped[str] = mapped_column(String(50))  # e.g. football, cricket, valorant
+    category: Mapped[str] = mapped_column(String(20), default="sports")  # sports | esports
+    format: Mapped[TournamentFormat] = mapped_column(Enum(TournamentFormat))
+    status: Mapped[TournamentStatus] = mapped_column(
+        Enum(TournamentStatus), default=TournamentStatus.draft
+    )
+    start_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    end_date: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    max_teams: Mapped[int] = mapped_column(Integer, default=8)
+    min_squad: Mapped[int] = mapped_column(Integer, default=1)
+    max_squad: Mapped[int] = mapped_column(Integer, default=20)
+    rules: Mapped[str | None] = mapped_column(Text, nullable=True)
+    points_win: Mapped[int] = mapped_column(Integer, default=3)
+    points_draw: Mapped[int] = mapped_column(Integer, default=1)
+    points_loss: Mapped[int] = mapped_column(Integer, default=0)
+    organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    champion_team_id: Mapped[int | None] = mapped_column(
+        ForeignKey("teams.id", use_alter=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    organizer: Mapped[User] = relationship(foreign_keys=[organizer_id])
+    teams: Mapped[list["Team"]] = relationship(
+        back_populates="tournament",
+        foreign_keys="Team.tournament_id",
+        cascade="all, delete-orphan",
+    )
+    matches: Mapped[list["Match"]] = relationship(
+        back_populates="tournament", cascade="all, delete-orphan"
+    )
+
+
+class Team(Base):
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    captain_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[TeamStatus] = mapped_column(Enum(TeamStatus), default=TeamStatus.pending)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    tournament: Mapped[Tournament] = relationship(
+        back_populates="teams", foreign_keys=[tournament_id]
+    )
+    captain: Mapped[User] = relationship()
+    players: Mapped[list["Player"]] = relationship(
+        back_populates="team", cascade="all, delete-orphan"
+    )
+
+
+class Player(Base):
+    __tablename__ = "players"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    jersey_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    position: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    team: Mapped[Team] = relationship(back_populates="players")
+
+
+class Match(Base):
+    __tablename__ = "matches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"))
+    round: Mapped[int] = mapped_column(Integer)  # 1 = first round / matchday 1
+    round_name: Mapped[str] = mapped_column(String(50))
+    position: Mapped[int] = mapped_column(Integer)  # order within the round
+    home_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    away_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    home_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    winner_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    status: Mapped[MatchStatus] = mapped_column(Enum(MatchStatus), default=MatchStatus.scheduled)
+    is_bye: Mapped[bool] = mapped_column(Boolean, default=False)
+    scheduled_at: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    scorer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # Knockout only: where the winner goes next
+    next_match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
+    next_slot: Mapped[str | None] = mapped_column(String(4), nullable=True)  # "home" | "away"
+
+    tournament: Mapped[Tournament] = relationship(back_populates="matches")
+    home_team: Mapped[Team | None] = relationship(foreign_keys=[home_team_id])
+    away_team: Mapped[Team | None] = relationship(foreign_keys=[away_team_id])
+    scorer: Mapped[User | None] = relationship(foreign_keys=[scorer_id])
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    type: Mapped[str] = mapped_column(String(40))
+    message: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------- Live streaming ----------
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -60,7 +217,7 @@ class Channel(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-    last_live_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property
     def media_path(self) -> str:

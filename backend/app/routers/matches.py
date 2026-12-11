@@ -1,0 +1,99 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Match, MatchStatus, Role, User
+from ..schemas import MatchOut, MatchUpdate, MatchWithTournament, ResultIn
+from ..security import get_current_user, require_roles
+from ..services.fixtures import record_result
+from ..services.notifications import notify, notify_team_captains
+from .common import is_owner, require_owner
+
+router = APIRouter(prefix="/matches", tags=["matches"])
+
+
+def get_match_or_404(db: Session, match_id: int) -> Match:
+    m = db.get(Match, match_id)
+    if m is None:
+        raise HTTPException(404, "Match not found")
+    return m
+
+
+def label(m: Match) -> str:
+    home = m.home_team.name if m.home_team else "TBD"
+    away = m.away_team.name if m.away_team else "TBD"
+    return f"{home} vs {away}"
+
+
+@router.get("/assigned", response_model=list[MatchWithTournament])
+def assigned_matches(
+    db: Session = Depends(get_db), user: User = Depends(require_roles(Role.scorer))
+):
+    """Matches this scorer is assigned to score."""
+    matches = db.scalars(
+        select(Match).where(Match.scorer_id == user.id).order_by(Match.status, Match.round)
+    ).all()
+    return [
+        MatchWithTournament(**MatchOut.model_validate(m).model_dump(), tournament_name=m.tournament.name)
+        for m in matches
+    ]
+
+
+@router.patch("/{match_id}", response_model=MatchOut)
+def update_match(
+    match_id: int,
+    data: MatchUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Organizer sets the time, venue, and assigned scorer."""
+    m = get_match_or_404(db, match_id)
+    require_owner(user, m.tournament)
+    changes = data.model_dump(exclude_unset=True)
+    link = f"/tournaments/{m.tournament_id}"
+
+    if "scorer_id" in changes and changes["scorer_id"] is not None:
+        scorer = db.get(User, changes["scorer_id"])
+        if scorer is None or scorer.role != Role.scorer:
+            raise HTTPException(400, "That user is not a scorer")
+        if scorer.id != m.scorer_id:
+            notify(db, scorer.id, "scorer_assigned",
+                   f"You're assigned to score {label(m)} ({m.tournament.name}).", "/scorer")
+
+    time_changed = "scheduled_at" in changes and changes["scheduled_at"] != m.scheduled_at
+    for field, value in changes.items():
+        setattr(m, field, value)
+
+    if time_changed and m.scheduled_at:
+        notify_team_captains(db, [m.home_team, m.away_team], "time_changed",
+                             f"{label(m)} is now scheduled for {m.scheduled_at}.", link)
+    db.commit()
+    return m
+
+
+@router.post("/{match_id}/result", response_model=MatchOut)
+def enter_result(
+    match_id: int,
+    data: ResultIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Only the assigned scorer (or the tournament's organizer) can enter a result."""
+    m = get_match_or_404(db, match_id)
+    if not (is_owner(user, m.tournament) or (user.role == Role.scorer and m.scorer_id == user.id)):
+        raise HTTPException(403, "You're not assigned to this match")
+    was_completed = m.status == MatchStatus.completed
+
+    record_result(db, m, data.home_score, data.away_score, data.winner_team_id)
+
+    verb = "corrected" if was_completed else "available"
+    notify_team_captains(
+        db, [m.home_team, m.away_team], "result_available",
+        f"Result {verb}: {m.home_team.name} {m.home_score}–{m.away_score} {m.away_team.name} "
+        f"({m.tournament.name}).",
+        f"/tournaments/{m.tournament_id}",
+    )
+    db.commit()
+    db.refresh(m)
+    return m
