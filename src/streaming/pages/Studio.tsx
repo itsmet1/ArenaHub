@@ -1,0 +1,629 @@
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  Camera,
+  ExternalLink,
+  KeyRound,
+  Mic,
+  MicOff,
+  Minus,
+  MonitorUp,
+  Plus,
+  Radio,
+  RefreshCw,
+  Square,
+  Trash2,
+  Video,
+} from 'lucide-react'
+import { api, ApiError, type Channel, type ChannelPatch, type Ingest } from '@/lib/api'
+import { manageTokens } from '@/lib/manageTokens'
+import { cn } from '@/lib/utils'
+import { Player, ScoreOverlay } from '../Player'
+import { PRESETS, useBroadcast, type PresetKey, type SourceKind } from '../useBroadcast'
+import {
+  Btn,
+  CopyField,
+  ErrorBar,
+  Field,
+  LiveBadge,
+  Page,
+  Segmented,
+  Tag,
+  Toggle,
+  ViewerBadge,
+  formatDuration,
+  inputCls,
+  useNow,
+  usePoll,
+} from '../ui'
+
+type Mode = 'browser' | 'encoder'
+
+export function Studio() {
+  const { slug = '' } = useParams()
+  const [token, setToken] = useState(() => manageTokens.get(slug) ?? '')
+  const lost = useCallback(() => setToken(''), [])
+  if (!token) return <TokenGate slug={slug} onToken={setToken} />
+  return <StudioInner slug={slug} token={token} onLostToken={lost} />
+}
+
+/* ======================================================================= gate */
+
+function TokenGate({ slug, onToken }: { slug: string; onToken: (t: string) => void }) {
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    try {
+      await api.getIngest(slug, value.trim())
+      manageTokens.set(slug, value.trim())
+      onToken(value.trim())
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 403 ? 'That manage token is not valid for this channel.' : (err as Error).message)
+    }
+  }
+  return (
+    <Page>
+      <div className="mx-auto flex max-w-xl flex-col gap-6 px-4 py-20">
+        <Tag>Studio · locked</Tag>
+        <h1 className="display text-6xl md:text-8xl">Who's broadcasting?</h1>
+        <p className="opacity-80">
+          Only the holder of this channel's manage token can open the studio. Paste it below. It was shown in the studio
+          of the device that created the channel.
+        </p>
+        <form onSubmit={submit} className="flex flex-col gap-4">
+          <Field label="Manage token">
+            <input className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} placeholder="mt_…" required />
+          </Field>
+          {error ? <ErrorBar>{error}</ErrorBar> : null}
+          <Btn type="submit" variant="solid">
+            <KeyRound className="size-4" aria-hidden /> Unlock studio
+          </Btn>
+        </form>
+        <Link to={`/live/${slug}`} className="font-mono text-xs uppercase tracking-widest underline underline-offset-4">
+          Just watch instead
+        </Link>
+      </div>
+    </Page>
+  )
+}
+
+/* ======================================================================= studio */
+
+function StudioInner({ slug, token, onLostToken }: { slug: string; token: string; onLostToken: () => void }) {
+  const nav = useNavigate()
+  const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug])
+  const [ingest, setIngest] = useState<Ingest | null>(null)
+  const [mode, setMode] = useState<Mode>('browser')
+  const bc = useBroadcast(ingest)
+  const now = useNow(1000)
+
+  useEffect(() => {
+    api.getIngest(slug, token).then(setIngest, (e: ApiError) => {
+      if (e.status === 403) {
+        manageTokens.remove(slug)
+        onLostToken()
+      }
+    })
+  }, [slug, token, onLostToken])
+
+  const patch = async (body: ChannelPatch) => {
+    if (channel) {
+      // optimistic: reflect the change immediately
+      const sb = { ...channel.scoreboard }
+      if (body.home_team !== undefined) sb.home_team = body.home_team
+      if (body.away_team !== undefined) sb.away_team = body.away_team
+      if (body.home_score !== undefined) sb.home_score = body.home_score
+      if (body.away_score !== undefined) sb.away_score = body.away_score
+      if (body.clock_label !== undefined) sb.clock = body.clock_label
+      if (body.scoreboard_visible !== undefined) sb.visible = body.scoreboard_visible
+      setData({ ...channel, ...(body.record !== undefined ? { record: body.record } : {}), scoreboard: sb })
+    }
+    try {
+      setData(await api.updateChannel(slug, token, body))
+    } catch {
+      /* next poll restores server state */
+    }
+  }
+
+  if (error instanceof ApiError && error.status === 404) {
+    return (
+      <Page>
+        <div className="mx-auto max-w-[1600px] px-4 py-20 md:px-8">
+          <h1 className="display text-7xl">Channel deleted</h1>
+        </div>
+      </Page>
+    )
+  }
+
+  const serverLive = Boolean(channel?.status.live)
+  const browserLive = bc.phase === 'live'
+  const uptime = channel?.status.since ? formatDuration((now - new Date(channel.status.since).getTime()) / 1000) : '00:00'
+
+  return (
+    <Page>
+      {/* status strip */}
+      <div className={cn('border-b-2 border-foreground transition-colors', serverLive ? 'bg-primary' : 'bg-background')}>
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-3 md:px-8">
+          <div className="flex items-center gap-3">
+            <LiveBadge live={serverLive} className={serverLive ? 'bg-foreground text-background' : ''} />
+            {serverLive ? <ViewerBadge count={channel!.status.viewers} /> : null}
+            <span className="font-mono text-xs font-bold uppercase tracking-widest">
+              {serverLive ? uptime : bc.phase === 'connecting' ? 'Connecting…' : 'Ready'}
+            </span>
+          </div>
+          <Link
+            to={`/live/${slug}`}
+            target="_blank"
+            className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest underline-offset-4 hover:underline"
+          >
+            Viewer page <ExternalLink className="size-3.5" aria-hidden />
+          </Link>
+        </div>
+      </div>
+
+      <div className="mx-auto flex max-w-[1600px] flex-col gap-6 px-4 py-8 md:px-8">
+        <div className="flex flex-col gap-3">
+          <Tag>Studio</Tag>
+          <h1 className="display text-5xl md:text-7xl">{channel?.title ?? '—'}</h1>
+        </div>
+
+        {channel?.status.media_server === 'unreachable' ? (
+          <ErrorBar>Media server unreachable. Start MediaMTX (see backend/README.md) to go live.</ErrorBar>
+        ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* ---------------------------------------------------- left: source */}
+          <div className="flex flex-col gap-4 lg:col-span-8">
+            <Segmented<Mode>
+              label="Broadcast from"
+              value={mode}
+              onChange={(m) => !browserLive && setMode(m)}
+              tone="accent"
+              options={[
+                { value: 'browser', label: <><Camera className="size-4" aria-hidden /> This browser</> },
+                { value: 'encoder', label: <><Video className="size-4" aria-hidden /> OBS / encoder</> },
+              ]}
+            />
+
+            {mode === 'browser' ? (
+              <BrowserPanel bc={bc} channel={channel} ready={Boolean(ingest)} />
+            ) : (
+              <EncoderPanel channel={channel} ingest={ingest} slug={slug} token={token} onRotated={setIngest} />
+            )}
+          </div>
+
+          {/* ---------------------------------------------------- right: control */}
+          <div className="flex flex-col gap-4 lg:col-span-4">
+            {channel ? <ScoreboardPanel channel={channel} onPatch={patch} /> : null}
+            {channel ? (
+              <SettingsPanel
+                channel={channel}
+                token={token}
+                onPatch={patch}
+                onDelete={async () => {
+                  bc.endLive()
+                  await api.deleteChannel(slug, token)
+                  manageTokens.remove(slug)
+                  nav('/live')
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </Page>
+  )
+}
+
+/* ======================================================================= browser */
+
+function BrowserPanel({
+  bc,
+  channel,
+  ready,
+}: {
+  bc: ReturnType<typeof useBroadcast>
+  channel: Channel | null
+  ready: boolean
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const now = useNow(1000)
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = bc.stream
+  }, [bc.stream])
+
+  const live = bc.phase === 'live'
+  const pick = (k: SourceKind) => bc.switchTo(k)
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="relative aspect-video w-full overflow-hidden border-2 border-foreground bg-foreground text-background">
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          className={cn('absolute inset-0 size-full object-contain', bc.source === 'camera' && '-scale-x-100', !bc.stream && 'hidden')}
+        />
+        {!bc.stream ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 p-6 text-center">
+            <div className="grid-lines absolute inset-0 text-background" aria-hidden />
+            <span className="display relative text-5xl md:text-7xl">Pick a source</span>
+            <div className="relative flex flex-wrap justify-center gap-3">
+              <Btn variant="primary" onClick={() => pick('camera')}>
+                <Camera className="size-4" aria-hidden /> Camera
+              </Btn>
+              <Btn className="border-2 border-background hover:bg-background hover:text-foreground" onClick={() => pick('screen')}>
+                <MonitorUp className="size-4" aria-hidden /> Screen / game
+              </Btn>
+            </div>
+            <span className="relative max-w-md font-mono text-[10px] uppercase tracking-widest opacity-60">
+              Esports: share the game window. Physical sport: use a phone or webcam on the touchline.
+            </span>
+          </div>
+        ) : null}
+
+        {bc.stream ? (
+          <>
+            <div className="absolute left-3 top-3 md:left-5 md:top-5">{channel ? <ScoreOverlay sb={channel.scoreboard} /> : null}</div>
+            <div className="absolute right-3 top-3 flex gap-2 md:right-5 md:top-5">
+              <span
+                className={cn(
+                  'flex items-center gap-2 px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest',
+                  live ? 'bg-primary text-primary-foreground' : 'bg-foreground text-background',
+                )}
+              >
+                <span className={cn('size-2 rounded-full', live ? 'animate-blink bg-foreground' : 'bg-muted')} aria-hidden />
+                {live ? `On air · ${formatDuration((now - (bc.liveSince ?? now)) / 1000)}` : bc.phase === 'connecting' ? 'Connecting' : 'Preview'}
+              </span>
+            </div>
+            {bc.stats && live ? (
+              <div className="absolute inset-x-0 bottom-0 flex flex-wrap gap-x-6 gap-y-1 bg-foreground/85 px-4 py-2 font-mono text-[10px] uppercase tracking-widest">
+                <span>{bc.stats.width}×{bc.stats.height}</span>
+                <span>{bc.stats.fps} fps</span>
+                <span className={cn(bc.stats.kbps < 300 && 'text-primary')}>{bc.stats.kbps.toLocaleString()} kbps</span>
+                <span className="opacity-60">WebRTC · WHIP</span>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
+      {bc.error ? <ErrorBar>{bc.error}</ErrorBar> : null}
+
+      {bc.stream ? (
+        <div className="grid gap-4 border-2 border-foreground p-4 md:grid-cols-2 md:p-5">
+          <div className="flex flex-col gap-2">
+            <span className="font-mono text-xs uppercase tracking-widest opacity-70">Source {live ? '· swaps without dropping viewers' : ''}</span>
+            <Segmented<SourceKind>
+              label="Source"
+              value={bc.source}
+              onChange={pick}
+              options={[
+                { value: 'camera', label: <><Camera className="size-4" aria-hidden /> Camera</> },
+                { value: 'screen', label: <><MonitorUp className="size-4" aria-hidden /> Screen</> },
+              ]}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="font-mono text-xs uppercase tracking-widest opacity-70">Quality</span>
+            <Segmented<PresetKey>
+              label="Quality"
+              value={bc.preset}
+              onChange={(p) => bc.changePreset(p)}
+              options={(Object.keys(PRESETS) as PresetKey[]).map((k) => ({ value: k, label: k }))}
+            />
+          </div>
+          {bc.source === 'camera' && bc.cameras.length > 1 ? (
+            <Field label="Camera">
+              <select className={inputCls} value={bc.cameraId} onChange={(e) => bc.switchTo('camera', { cameraId: e.target.value })}>
+                {bc.cameras.map((d, i) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label || `Camera ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
+          {bc.mics.length > 1 ? (
+            <Field label="Microphone">
+              <select className={inputCls} value={bc.micId} onChange={(e) => bc.switchTo(bc.source, { micId: e.target.value })}>
+                {bc.mics.map((d, i) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label || `Microphone ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
+
+          <div className="flex flex-wrap gap-3 md:col-span-2">
+            {live || bc.phase === 'connecting' ? (
+              <Btn variant="solid" onClick={bc.endLive} className="flex-1 py-5 text-sm">
+                <Square className="size-4 fill-current" aria-hidden /> End broadcast
+              </Btn>
+            ) : (
+              <button
+                type="button"
+                disabled={!ready}
+                onClick={bc.goLive}
+                className="clip-slash flex flex-1 items-center justify-center gap-2 bg-primary px-6 py-5 font-mono text-sm font-bold uppercase tracking-widest text-primary-foreground transition-colors hover:bg-foreground hover:text-background disabled:opacity-40"
+              >
+                <Radio className="size-4" aria-hidden /> Go live
+              </button>
+            )}
+            <Btn onClick={bc.toggleMic} disabled={!bc.hasAudio} aria-pressed={bc.micMuted} className={cn(bc.micMuted && 'bg-foreground text-background')}>
+              {bc.micMuted ? <MicOff className="size-4" aria-hidden /> : <Mic className="size-4" aria-hidden />}
+              {bc.micMuted ? 'Mic off' : 'Mic on'}
+            </Btn>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/* ======================================================================= encoder */
+
+function EncoderPanel({
+  channel,
+  ingest,
+  slug,
+  token,
+  onRotated,
+}: {
+  channel: Channel | null
+  ingest: Ingest | null
+  slug: string
+  token: string
+  onRotated: (i: Ingest) => void
+}) {
+  const [confirm, setConfirm] = useState(false)
+  const rotate = async () => {
+    onRotated(await api.rotateKey(slug, token))
+    setConfirm(false)
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {channel?.status.live ? (
+        <Player channel={channel} />
+      ) : (
+        <div className="relative flex aspect-[21/9] flex-col items-center justify-center gap-3 overflow-hidden border-2 border-foreground bg-foreground p-6 text-center text-background">
+          <div className="grid-lines absolute inset-0 text-background" aria-hidden />
+          <span className="display relative text-5xl md:text-7xl">Waiting for signal</span>
+          <span className="relative font-mono text-xs uppercase tracking-widest opacity-60">
+            Press “Start streaming” in OBS. This preview appears within a few seconds.
+          </span>
+        </div>
+      )}
+
+      {ingest ? (
+        <div className="grid gap-6 border-2 border-foreground p-4 md:p-6 xl:grid-cols-2">
+          <Block n="01" title="RTMP" note="OBS, Streamlabs, vMix, Larix (phone). Most compatible.">
+            <CopyField label="Server" value={ingest.rtmp_server} />
+            <CopyField label="Stream key" value={ingest.rtmp_stream_key} secret />
+          </Block>
+          <Block n="02" title="WHIP" note="OBS 30+: Service “WHIP”. Sub-second for viewers, with sound.">
+            <CopyField label="Server" value={ingest.whip_url} />
+            <CopyField label="Bearer token" value={ingest.stream_key} secret />
+          </Block>
+          <Block n="03" title="SRT" note="Unstable networks (mobile data). Paste as the full URL.">
+            <CopyField label="SRT URL" value={ingest.srt_url} secret />
+          </Block>
+          <Block n="04" title="Encoder settings" note="Recommended for a smooth stream.">
+            <ul className="grid grid-cols-2 gap-px bg-foreground/15 font-mono text-xs uppercase">
+              {[
+                ['Video', 'H.264 (x264 / NVENC)'],
+                ['Rate control', 'CBR'],
+                ['Bitrate', '2500–4500 kbps'],
+                ['Keyframe', '1 s'],
+                ['Profile', 'Baseline / Main'],
+                ['Audio', 'RTMP: AAC 128k · WHIP: Opus'],
+              ].map(([k, v]) => (
+                <li key={k} className="flex flex-col gap-1 bg-background p-3">
+                  <span className="text-[10px] tracking-widest opacity-60">{k}</span>
+                  <span className="font-bold normal-case">{v}</span>
+                </li>
+              ))}
+            </ul>
+          </Block>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-foreground pt-4 xl:col-span-2">
+            <span className="text-sm opacity-70">Key leaked? Rotate it. Encoders using the old key are refused on their next connect.</span>
+            {confirm ? (
+              <span className="flex gap-2">
+                <Btn variant="primary" onClick={rotate}>
+                  <RefreshCw className="size-4" aria-hidden /> Yes, rotate
+                </Btn>
+                <Btn variant="ghost" onClick={() => setConfirm(false)}>
+                  Cancel
+                </Btn>
+              </span>
+            ) : (
+              <Btn onClick={() => setConfirm(true)}>
+                <RefreshCw className="size-4" aria-hidden /> Rotate key
+              </Btn>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="h-40 animate-pulse border-2 border-foreground bg-foreground/10" />
+      )}
+      {channel && !channel.status.webrtc_audio_ok && channel.status.live ? (
+        <p className="border-l-4 border-accent pl-4 text-sm opacity-80">
+          This stream carries AAC audio (RTMP). Viewers get it over low-latency HLS (~2–3 s) so they keep sound. Use WHIP
+          with Opus for sub-second latency with audio.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function Block({ n, title, note, children }: { n: string; title: string; note: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-baseline gap-3">
+        <span className="font-mono text-xs text-primary">{n}</span>
+        <h3 className="display text-4xl">{title}</h3>
+      </div>
+      <p className="text-sm opacity-70">{note}</p>
+      {children}
+    </section>
+  )
+}
+
+/* ======================================================================= scoreboard */
+
+const CLOCK_PRESETS: Record<Channel['sport'], string[]> = {
+  football: ['1H', 'HT', '2H', 'ET', 'PENS', 'FT'],
+  cricket: ['1st inn', '2nd inn', 'Break', 'Result'],
+  esports: ['Map 1', 'Map 2', 'Map 3', 'Final'],
+  other: ['Live', 'Break', 'Final'],
+}
+
+function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => void }) {
+  const sb = channel.scoreboard
+  const [home, setHome] = useState(sb.home_team)
+  const [away, setAway] = useState(sb.away_team)
+  const [clock, setClock] = useState(sb.clock)
+  const editing = useRef<string | null>(null)
+
+  // keep inputs in sync with server unless the user is typing in them
+  useEffect(() => {
+    if (editing.current !== 'home') setHome(sb.home_team)
+    if (editing.current !== 'away') setAway(sb.away_team)
+    if (editing.current !== 'clock') setClock(sb.clock)
+  }, [sb.home_team, sb.away_team, sb.clock])
+
+  const bind = (key: 'home' | 'away' | 'clock', value: string, set: (v: string) => void, commit: (v: string) => void) => ({
+    value,
+    onFocus: () => (editing.current = key),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => set(e.target.value),
+    onBlur: () => {
+      editing.current = null
+      commit(value.trim())
+    },
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && (e.target as HTMLInputElement).blur(),
+  })
+
+  return (
+    <section className="flex flex-col gap-4 border-2 border-foreground p-5">
+      <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
+        <span>Scoreboard overlay</span>
+        <span className="text-primary">Updates viewers in ~3 s</span>
+      </div>
+
+      {(['home', 'away'] as const).map((side) => {
+        const score = side === 'home' ? sb.home_score : sb.away_score
+        const key = side === 'home' ? 'home_score' : 'away_score'
+        return (
+          <div key={side} className="flex flex-col gap-2">
+            <input
+              aria-label={`${side} team name`}
+              maxLength={40}
+              placeholder={side === 'home' ? 'Home team' : 'Away team'}
+              className="display w-full border-b-2 border-foreground bg-transparent py-1 text-3xl outline-none placeholder:opacity-30 focus:border-primary"
+              {...bind(side, side === 'home' ? home : away, side === 'home' ? setHome : setAway, (v) =>
+                onPatch(side === 'home' ? { home_team: v } : { away_team: v }),
+              )}
+            />
+            <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
+              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0} onClick={() => onPatch({ [key]: score - 1 })}>
+                <Minus className="size-4" aria-hidden />
+              </Btn>
+              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
+                {score}
+              </span>
+              <Btn variant="solid" aria-label={`Increase ${side} score`} onClick={() => onPatch({ [key]: score + 1 })}>
+                <Plus className="size-4" aria-hidden />
+              </Btn>
+            </div>
+          </div>
+        )
+      })}
+
+      <Field label="Clock / period">
+        <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        {CLOCK_PRESETS[channel.sport].map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onPatch({ clock_label: p })}
+            className={cn(
+              'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
+              sb.clock === p && 'bg-primary',
+            )}
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+      <Toggle label="Show on stream" checked={sb.visible} onChange={(v) => onPatch({ scoreboard_visible: v })} />
+      <Btn variant="ghost" onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
+        Reset score
+      </Btn>
+    </section>
+  )
+}
+
+/* ======================================================================= settings */
+
+function SettingsPanel({
+  channel,
+  token,
+  onPatch,
+  onDelete,
+}: {
+  channel: Channel
+  token: string
+  onPatch: (b: ChannelPatch) => void
+  onDelete: () => Promise<void>
+}) {
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <section className="flex flex-col gap-4 bg-foreground p-5 text-background">
+      <span className="font-mono text-xs uppercase tracking-widest opacity-60">Channel</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={channel.record}
+        onClick={() => onPatch({ record: !channel.record })}
+        className="flex items-center justify-between border-2 border-background/30 px-3 py-2.5 font-mono text-xs font-bold uppercase tracking-widest"
+      >
+        Record for replays
+        <span className={cn('px-2 py-0.5', channel.record ? 'bg-primary text-primary-foreground' : 'bg-background/15')}>
+          {channel.record ? 'On' : 'Off'}
+        </span>
+      </button>
+      <p className="text-xs opacity-60">Takes effect from the next broadcast. Replays are kept for 7 days.</p>
+      <div className="[&_*]:border-background/40 [&_code]:text-background">
+        <CopyField label="Manage token (open studio on another device)" value={token} secret />
+      </div>
+      <AnimatePresence mode="wait" initial={false}>
+        {confirm ? (
+          <motion.div key="c" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-col gap-2">
+            <span className="text-sm">Delete this channel? Viewers lose the page; replays stay on disk.</span>
+            <div className="flex gap-2">
+              <Btn variant="primary" onClick={onDelete}>
+                <Trash2 className="size-4" aria-hidden /> Delete
+              </Btn>
+              <Btn variant="ghost" className="hover:bg-background/10" onClick={() => setConfirm(false)}>
+                Cancel
+              </Btn>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.div key="d" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <Btn variant="ghost" className="w-full justify-start text-primary hover:bg-background/10" onClick={() => setConfirm(true)}>
+              <Trash2 className="size-4" aria-hidden /> Delete channel
+            </Btn>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  )
+}

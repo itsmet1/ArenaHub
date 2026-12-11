@@ -8,7 +8,7 @@ const STEPS = [
   { who: 'Organizer', text: 'Approves the teams and generates the fixtures.' },
   { who: 'Referee', text: 'On match day, records goals and the final score.' },
   { who: 'Students', text: 'The match page updates live so everyone can follow the score.' },
-  { who: 'Organizer', text: 'Attaches the YouTube Live stream. Viewers watch from ArenaHub.' },
+  { who: 'Organizer', text: 'Goes live from OBS on the touchline. Students watch on ArenaHub.' },
   { who: 'ArenaHub', text: 'After the whistle, standings and team statistics update.' },
 ]
 
