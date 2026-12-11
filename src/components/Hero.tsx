@@ -57,8 +57,16 @@ export function Hero() {
     pointerX.set(e.clientX)
   }
 
+  const onLeave = () => {
+    sweep.current?.stop()
+    animate(pointerX, window.innerWidth + 380, {
+      duration: 0.35,
+      ease: [0.16, 1, 0.3, 1],
+    })
+  }
+
   return (
-    <section id="top" onPointerMove={onMove} className="relative overflow-hidden pt-12">
+    <section id="top" className="relative overflow-hidden pt-12">
       <div className="grid-lines pointer-events-none absolute inset-0 text-foreground" aria-hidden />
 
       <div className="relative mx-auto flex max-w-[1600px] flex-col gap-8 px-4 pb-16 pt-10 md:px-8">
@@ -72,7 +80,11 @@ export function Hero() {
 
         <h1 className="relative">
           <span className="sr-only">ArenaHub</span>
-          <span className="display block whitespace-nowrap text-[17vw] leading-[0.8] md:text-[15.5vw]">
+          <span
+            onPointerMove={onMove}
+            onPointerLeave={onLeave}
+            className="display inline-block max-w-full whitespace-nowrap text-[17vw] leading-[0.8] md:text-[15.5vw]"
+          >
             {word.map((c, i) => (
               <Letter key={i} char={c} pointerX={pointerX} accent={i >= 5} />
             ))}

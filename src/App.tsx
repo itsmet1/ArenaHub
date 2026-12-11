@@ -1,5 +1,4 @@
 import { Nav } from '@/components/Nav'
-import { Cursor } from '@/components/Cursor'
 import { Hero } from '@/components/Hero'
 import { Ticker } from '@/components/Ticker'
 import { Problem } from '@/components/Problem'
@@ -16,7 +15,6 @@ import { Footer } from '@/components/Footer'
 export function App() {
   return (
     <>
-      <Cursor />
       <Nav />
       <main>
         <Hero />
