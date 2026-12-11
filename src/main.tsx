@@ -1,24 +1,39 @@
-import { StrictMode, useEffect } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { App } from './App'
 import { Cursor } from '@/components/Cursor'
-import { LiveHub } from '@/streaming/pages/LiveHub'
-import { NewChannel } from '@/streaming/pages/NewChannel'
-import { Watch } from '@/streaming/pages/Watch'
-import { Studio } from '@/streaming/pages/Studio'
-import { Login } from '@/app/pages/Login'
-import { Register } from '@/app/pages/Register'
 import { AuthProvider } from '@/lib/auth'
-import { AdminUsers } from '@/app/pages/AdminUsers'
-import { Notifications } from '@/app/pages/Notifications'
-import { TournamentList } from '@/tournaments/pages/TournamentList'
-import { TournamentDetail } from '@/tournaments/pages/TournamentDetail'
-import { TournamentForm } from '@/tournaments/pages/TournamentForm'
-import { TeamForm } from '@/tournaments/pages/TeamForm'
-import { MyTeams } from '@/tournaments/pages/MyTeams'
-import { ScorerMatches } from '@/tournaments/pages/ScorerMatches'
 import './index.css'
+
+/** Code-split a page: its code downloads the first time the route is opened. */
+function page<M>(load: () => Promise<M>, pick: (m: M) => ComponentType) {
+  return lazy(() => load().then((m) => ({ default: pick(m) })))
+}
+
+const App = page(() => import('./App'), (m) => m.App)
+const LiveHub = page(() => import('@/streaming/pages/LiveHub'), (m) => m.LiveHub)
+const NewChannel = page(() => import('@/streaming/pages/NewChannel'), (m) => m.NewChannel)
+const Watch = page(() => import('@/streaming/pages/Watch'), (m) => m.Watch)
+const Studio = page(() => import('@/streaming/pages/Studio'), (m) => m.Studio)
+const Login = page(() => import('@/app/pages/Login'), (m) => m.Login)
+const Register = page(() => import('@/app/pages/Register'), (m) => m.Register)
+const AdminUsers = page(() => import('@/app/pages/AdminUsers'), (m) => m.AdminUsers)
+const Notifications = page(() => import('@/app/pages/Notifications'), (m) => m.Notifications)
+const TournamentList = page(() => import('@/tournaments/pages/TournamentList'), (m) => m.TournamentList)
+const TournamentDetail = page(() => import('@/tournaments/pages/TournamentDetail'), (m) => m.TournamentDetail)
+const TournamentForm = page(() => import('@/tournaments/pages/TournamentForm'), (m) => m.TournamentForm)
+const TeamForm = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.TeamForm)
+const MyTeams = page(() => import('@/tournaments/pages/MyTeams'), (m) => m.MyTeams)
+const ScorerMatches = page(() => import('@/tournaments/pages/ScorerMatches'), (m) => m.ScorerMatches)
+
+/** Shown for the split second a page's code is downloading: same background, no layout jump. */
+function PageFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background" role="status" aria-label="Loading">
+      <span className="size-3 animate-spin bg-primary" aria-hidden />
+    </div>
+  )
+}
 
 /** Scroll to top on page change, or to the #section when the URL has one. */
 function ScrollManager() {
@@ -38,7 +53,9 @@ function Shell() {
     <>
       <ScrollManager />
       <Cursor />
-      <Outlet />
+      <Suspense fallback={<PageFallback />}>
+        <Outlet />
+      </Suspense>
     </>
   )
 }
