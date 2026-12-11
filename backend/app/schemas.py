@@ -292,6 +292,9 @@ class PlaybackUrls(BaseModel):
 
 class ChannelOut(BaseModel):
     slug: str
+    owner: UserBrief
+    # True when the requesting user may open the studio (owner or admin).
+    can_manage: bool = False
     title: str
     sport: Sport
     description: str
@@ -315,7 +318,6 @@ class IngestOut(BaseModel):
 
 class ChannelCreated(BaseModel):
     channel: ChannelOut
-    manage_token: str
     ingest: IngestOut
 
 

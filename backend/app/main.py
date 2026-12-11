@@ -9,7 +9,7 @@ import logging
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 
 from .config import get_settings
 from .database import Base, SessionLocal, engine
@@ -48,8 +48,21 @@ async def resync_loop() -> None:
         await asyncio.sleep(RESYNC_SECONDS)
 
 
+def check_schema() -> None:
+    """Fail fast on a database created by an older version (there are no migrations yet)."""
+    insp = inspect(engine)
+    if "channels" in insp.get_table_names():
+        columns = {c["name"] for c in insp.get_columns("channels")}
+        if "owner_id" not in columns:
+            raise RuntimeError(
+                "The database was created by an older ArenaHub version (channels have no owner). "
+                "Reset it with `python -m app.seed` (demo data) or delete backend/arenahub.db."
+            )
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_schema()
     Base.metadata.create_all(bind=engine)  # TODO: replace with Alembic migrations (plan §2.1)
     task = asyncio.create_task(resync_loop())
     yield
