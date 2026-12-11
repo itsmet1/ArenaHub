@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Camera,
   ExternalLink,
-  KeyRound,
   Mic,
   MicOff,
   Minus,
@@ -17,7 +16,8 @@ import {
   Video,
 } from 'lucide-react'
 import { api, ApiError, type Channel, type ChannelPatch, type Ingest } from '@/lib/api'
-import { manageTokens } from '@/lib/manageTokens'
+import { useAuth } from '@/lib/auth'
+import { GateMessage, RequireUser } from '@/app/Gate'
 import { cn } from '@/lib/utils'
 import { Player, ScoreOverlay } from '../Player'
 import { PRESETS, useBroadcast, type PresetKey, type SourceKind } from '../useBroadcast'
@@ -36,77 +36,85 @@ import {
   inputCls,
   useNow,
   usePoll,
-} from '../ui'
+} from '@/app/ui'
 
 type Mode = 'browser' | 'encoder'
 
 export function Studio() {
-  const { slug = '' } = useParams()
-  const [token, setToken] = useState(() => manageTokens.get(slug) ?? '')
-  const lost = useCallback(() => setToken(''), [])
-  if (!token) return <TokenGate slug={slug} onToken={setToken} />
-  return <StudioInner slug={slug} token={token} onLostToken={lost} />
+  return (
+    <RequireUser>
+      <StudioAccess />
+    </RequireUser>
+  )
 }
 
-/* ======================================================================= gate */
+/* ======================================================================= access */
 
-function TokenGate({ slug, onToken }: { slug: string; onToken: (t: string) => void }) {
-  const [value, setValue] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    try {
-      await api.getIngest(slug, value.trim())
-      manageTokens.set(slug, value.trim())
-      onToken(value.trim())
-    } catch (err) {
-      setError(err instanceof ApiError && err.status === 403 ? 'That manage token is not valid for this channel.' : (err as Error).message)
+type Access = 'loading' | 'ok' | 'forbidden' | 'missing' | 'error'
+
+/** Fetching the stream key doubles as the permission check: only the owner or an admin gets it. */
+function StudioAccess() {
+  const { slug = '' } = useParams()
+  const { user } = useAuth()
+  const [access, setAccess] = useState<Access>('loading')
+  const [ingest, setIngest] = useState<Ingest | null>(null)
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    setAccess('loading')
+    api.getIngest(slug).then(
+      (i) => {
+        if (!alive) return
+        setIngest(i)
+        setAccess('ok')
+      },
+      (e: ApiError) => {
+        if (!alive) return
+        setMessage(e.message)
+        setAccess(e.status === 403 ? 'forbidden' : e.status === 404 ? 'missing' : 'error')
+      },
+    )
+    return () => {
+      alive = false
     }
-  }
-  return (
-    <Page>
-      <div className="mx-auto flex max-w-xl flex-col gap-6 px-4 py-20">
-        <Tag>Studio · locked</Tag>
-        <h1 className="display text-6xl md:text-8xl">Who's broadcasting?</h1>
-        <p className="opacity-80">
-          Only the holder of this channel's manage token can open the studio. Paste it below. It was shown in the studio
-          of the device that created the channel.
+  }, [slug, user?.id])
+
+  if (access === 'loading') return <Page>{null}</Page>
+  if (access === 'missing') return <GateMessage tag="404" title="No such channel" />
+  if (access === 'forbidden') {
+    return (
+      <GateMessage tag="Studio · not yours" title="Only the channel owner can broadcast here">
+        <p className="max-w-xl leading-relaxed opacity-80">
+          You're signed in as {user?.name}. Channels are run by the organizer or scorer who created them (and admins).
         </p>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <Field label="Manage token">
-            <input className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} placeholder="mt_…" required />
-          </Field>
-          {error ? <ErrorBar>{error}</ErrorBar> : null}
-          <Btn type="submit" variant="solid">
-            <KeyRound className="size-4" aria-hidden /> Unlock studio
-          </Btn>
-        </form>
-        <Link to={`/live/${slug}`} className="font-mono text-xs uppercase tracking-widest underline underline-offset-4">
-          Just watch instead
+        <Link
+          to={`/live/${slug}`}
+          className="border-2 border-foreground px-6 py-3 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background"
+        >
+          Watch this stream
         </Link>
-      </div>
-    </Page>
-  )
+      </GateMessage>
+    )
+  }
+  if (access === 'error' || !ingest) {
+    return (
+      <GateMessage tag="Studio" title="Couldn't open the studio">
+        <ErrorBar>{message}</ErrorBar>
+      </GateMessage>
+    )
+  }
+  return <StudioInner slug={slug} ingest={ingest} onIngest={setIngest} />
 }
 
 /* ======================================================================= studio */
 
-function StudioInner({ slug, token, onLostToken }: { slug: string; token: string; onLostToken: () => void }) {
+function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest; onIngest: (i: Ingest) => void }) {
   const nav = useNavigate()
   const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug])
-  const [ingest, setIngest] = useState<Ingest | null>(null)
   const [mode, setMode] = useState<Mode>('browser')
   const bc = useBroadcast(ingest)
   const now = useNow(1000)
-
-  useEffect(() => {
-    api.getIngest(slug, token).then(setIngest, (e: ApiError) => {
-      if (e.status === 403) {
-        manageTokens.remove(slug)
-        onLostToken()
-      }
-    })
-  }, [slug, token, onLostToken])
 
   const patch = async (body: ChannelPatch) => {
     if (channel) {
@@ -121,7 +129,7 @@ function StudioInner({ slug, token, onLostToken }: { slug: string; token: string
       setData({ ...channel, ...(body.record !== undefined ? { record: body.record } : {}), scoreboard: sb })
     }
     try {
-      setData(await api.updateChannel(slug, token, body))
+      setData(await api.updateChannel(slug, body))
     } catch {
       /* next poll restores server state */
     }
@@ -188,9 +196,9 @@ function StudioInner({ slug, token, onLostToken }: { slug: string; token: string
             />
 
             {mode === 'browser' ? (
-              <BrowserPanel bc={bc} channel={channel} ready={Boolean(ingest)} />
+              <BrowserPanel bc={bc} channel={channel} ready />
             ) : (
-              <EncoderPanel channel={channel} ingest={ingest} slug={slug} token={token} onRotated={setIngest} />
+              <EncoderPanel channel={channel} ingest={ingest} slug={slug} onRotated={onIngest} />
             )}
           </div>
 
@@ -200,12 +208,10 @@ function StudioInner({ slug, token, onLostToken }: { slug: string; token: string
             {channel ? (
               <SettingsPanel
                 channel={channel}
-                token={token}
                 onPatch={patch}
                 onDelete={async () => {
                   bc.endLive()
-                  await api.deleteChannel(slug, token)
-                  manageTokens.remove(slug)
+                  await api.deleteChannel(slug)
                   nav('/live')
                 }}
               />
@@ -372,18 +378,16 @@ function EncoderPanel({
   channel,
   ingest,
   slug,
-  token,
   onRotated,
 }: {
   channel: Channel | null
   ingest: Ingest | null
   slug: string
-  token: string
   onRotated: (i: Ingest) => void
 }) {
   const [confirm, setConfirm] = useState(false)
   const rotate = async () => {
-    onRotated(await api.rotateKey(slug, token))
+    onRotated(await api.rotateKey(slug))
     setConfirm(false)
   }
   return (
@@ -574,12 +578,10 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
 
 function SettingsPanel({
   channel,
-  token,
   onPatch,
   onDelete,
 }: {
   channel: Channel
-  token: string
   onPatch: (b: ChannelPatch) => void
   onDelete: () => Promise<void>
 }) {
@@ -600,9 +602,9 @@ function SettingsPanel({
         </span>
       </button>
       <p className="text-xs opacity-60">Takes effect from the next broadcast. Replays are kept for 7 days.</p>
-      <div className="[&_*]:border-background/40 [&_code]:text-background">
-        <CopyField label="Manage token (open studio on another device)" value={token} secret />
-      </div>
+      <p className="text-xs opacity-60">
+        Owned by {channel.owner.name}. Sign in with that account (or an admin) on any device to open this studio.
+      </p>
       <AnimatePresence mode="wait" initial={false}>
         {confirm ? (
           <motion.div key="c" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-col gap-2">

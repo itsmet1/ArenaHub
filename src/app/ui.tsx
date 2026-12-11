@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-import { Check, Copy, Eye, EyeOff, Users } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Check, Copy, Eye, EyeOff, LogOut, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { Sport } from '@/lib/api'
+import { ROLE_LABEL, canBroadcast, type Sport } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 
 /* ---------------------------------------------------------------- app chrome */
 
 export function AppNav() {
+  const { user, loading, logout } = useAuth()
+  const { pathname, search } = useLocation()
+  const next = encodeURIComponent(pathname + search)
   const link = ({ isActive }: { isActive: boolean }) =>
     cn('transition-colors hover:text-primary', isActive && 'text-primary')
   return (
     <header className="fixed inset-x-0 top-0 z-50 bg-foreground text-background">
-      <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between px-4 md:px-8" aria-label="Main">
+      <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-4 px-4 md:px-8" aria-label="Main">
         <Link to="/" className="flex items-center gap-2 font-mono text-sm font-bold tracking-widest">
           <span className="inline-block size-3 rotate-45 bg-primary" aria-hidden />
           ARENAHUB
@@ -28,13 +32,40 @@ export function AppNav() {
             </Link>
           </li>
         </ul>
-        <Link
-          to="/live/new"
-          className="flex items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12"
-        >
-          <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
-          Go live
-        </Link>
+        <div className="flex items-center gap-3">
+          {loading ? null : user ? (
+            <>
+              <span className="hidden flex-col items-end leading-tight md:flex">
+                <span className="text-sm font-semibold">{user.name}</span>
+                <span className="font-mono text-[10px] uppercase tracking-widest text-primary">{ROLE_LABEL[user.role]}</span>
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="Log out"
+                className="flex items-center gap-2 border border-background/30 px-2.5 py-1.5 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-background hover:text-foreground"
+              >
+                <LogOut className="size-3.5" aria-hidden /> <span className="hidden sm:inline">Log out</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              to={`/login?next=${next}`}
+              className="font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary"
+            >
+              Log in
+            </Link>
+          )}
+          {!user || canBroadcast(user) ? (
+            <Link
+              to="/live/new"
+              className="flex items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12"
+            >
+              <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
+              Go live
+            </Link>
+          ) : null}
+        </div>
       </nav>
       <div className="h-0.5 bg-primary" aria-hidden />
     </header>

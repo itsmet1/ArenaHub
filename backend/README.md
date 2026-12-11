@@ -85,7 +85,9 @@ pushes the per-channel recording settings back within ~10 s.
 
 ## 3. Go live
 
-1. Open http://localhost:3000/live → **Go live** → create a channel. You land in the **Studio**.
+1. Sign in as an organizer or scorer (after seeding: `organizer@arenahub.dev` / `arena123`), open
+   http://localhost:3000/live → **Go live** → create a channel. You land in the **Studio**. The seed data
+   already has one: http://localhost:3000/studio/campus-cup-live
 2. Choose one:
    - **This browser**: pick Camera or Screen → **Go live**. You can switch camera ↔ screen while live without dropping viewers.
    - **OBS (RTMP)**: Settings → Stream → Service *Custom*; paste *Server* and *Stream key* from the studio.
@@ -109,19 +111,21 @@ and at http://localhost:8000/docs.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/api/v1/channels` | public: live first, with viewer counts |
-| POST | `/api/v1/channels` | public: returns `manage_token` **once** + ingest details |
-| GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status |
-| PATCH | `/api/v1/channels/{slug}` | `X-Manage-Token`: title, scoreboard, record flag |
-| DELETE | `/api/v1/channels/{slug}` | `X-Manage-Token` |
-| GET | `/api/v1/channels/{slug}/ingest` | `X-Manage-Token`: RTMP/SRT/WHIP URLs + key |
-| POST | `/api/v1/channels/{slug}/rotate-key` | `X-Manage-Token` |
+| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in) |
+| POST | `/api/v1/channels` | Organizer, Scorer or Admin: you become the owner; returns ingest details |
+| GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status, owner, `can_manage` |
+| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag |
+| DELETE | `/api/v1/channels/{slug}` | owner or admin |
+| GET | `/api/v1/channels/{slug}/ingest` | owner or admin: RTMP/SRT/WHIP URLs + stream key |
+| POST | `/api/v1/channels/{slug}/rotate-key` | owner or admin |
 | GET | `/api/v1/channels/{slug}/recordings` | public: replay segments with MP4 URLs |
-| POST | `/api/v1/media/auth` | called by MediaMTX only |
+| POST | `/api/v1/media/auth` | called by MediaMTX only (checks the stream key) |
 
-> **Channel ownership is token-based.** A channel is owned by whoever holds its manage token (kept in the
-> creator's browser). Replace `owned_channel` in `app/routers/channels.py` with an organizer/scorer check
-> and link channels to matches when channel accounts are integrated.
+Signed-in requests send `Authorization: Bearer <token>` from `/api/v1/auth/login`. The stream key is a
+separate secret for encoders (OBS / the browser studio) and never appears in public responses.
+
+> **Upgrading an older database:** there are no migrations yet. If the API refuses to start with
+> "created by an older ArenaHub version", run `python -m app.seed` (or delete `backend/arenahub.db`).
 
 ## Configuration (`ARENAHUB_*` env vars or `backend/.env`)
 
