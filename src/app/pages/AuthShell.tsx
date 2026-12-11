@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Page, SPORT_IMAGE, Tag } from '../ui'
 
 /** Only allow redirects back into this app (never to another site). */
-export function safeNext(next: string | null, fallback = '/live'): string {
+export function safeNext(next: string | null, fallback = '/tournaments'): string {
   return next && next.startsWith('/') && !next.startsWith('//') ? next : fallback
 }
 
