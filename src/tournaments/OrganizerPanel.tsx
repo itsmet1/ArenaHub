@@ -60,7 +60,8 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
   const step = STEPS.findIndex((s) => s.key === t.status)
   const hasResults = matches.some((m) => m.status === 'completed' && !m.is_bye)
   const scheduled = matches.filter((m) => !m.is_bye && m.status !== 'completed')
-  const unassigned = scheduled.filter((m) => !m.scorer).length
+  // Only matches whose two teams are known can be scored; later rounds (TBD vs TBD) don't count yet.
+  const unassigned = scheduled.filter((m) => m.home_team && m.away_team && !m.scorer).length
 
   return (
     <section className="flex flex-col gap-5 bg-foreground p-5 text-background md:p-6" aria-label="Organizer controls">
@@ -149,7 +150,9 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
             {unassigned ? (
               <>
                 {' '}
-                · <strong className="text-primary">{unassigned} without a scorer</strong>
+                · <strong className="text-primary">
+                  {unassigned} ready {unassigned === 1 ? 'match' : 'matches'} without a scorer
+                </strong>
               </>
             ) : null}
             . Use Fixtures → Manage to set times, assign scorers and enter results.
