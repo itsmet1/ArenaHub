@@ -3,10 +3,10 @@ import { motion, useScroll, useTransform, type MotionValue } from 'motion/react'
 import { ClipboardList, FileSpreadsheet, MessageCircle, Tv, Trophy } from 'lucide-react'
 
 const tools = [
-  { icon: ClipboardList, label: 'Google Form', note: 'registrations', x: -38, y: -30, r: -14 },
-  { icon: FileSpreadsheet, label: 'Spreadsheet', note: 'fixtures v7_FINAL(2)', x: 34, y: -34, r: 11 },
-  { icon: MessageCircle, label: 'WhatsApp', note: '412 unread', x: -42, y: 26, r: 8 },
-  { icon: Tv, label: 'Stream link', note: 'posted somewhere', x: 38, y: 28, r: -9 },
+  { icon: ClipboardList, label: 'Google Form', note: 'registrations', x: -16, y: -20, r: -14 },
+  { icon: FileSpreadsheet, label: 'Spreadsheet', note: 'fixtures v7_FINAL(2)', x: 16, y: -22, r: 11 },
+  { icon: MessageCircle, label: 'WhatsApp', note: '412 unread', x: -18, y: 18, r: 8 },
+  { icon: Tv, label: 'Stream link', note: 'posted somewhere', x: 18, y: 20, r: -9 },
   { icon: Trophy, label: 'Results', note: 'scattered', x: 0, y: 40, r: 4 },
 ]
 
@@ -19,7 +19,7 @@ function Chip({ tool, progress }: { tool: (typeof tools)[number]; progress: Moti
   const Icon = tool.icon
   return (
     <motion.div
-      className="absolute flex items-center gap-3 border-2 border-background bg-foreground px-4 py-3 text-background"
+      className="z-10 absolute flex items-center gap-3 border-2 border-background bg-foreground px-4 py-3 text-background"
       style={{ x, y, rotate, opacity, scale }}
     >
       <Icon className="size-5 text-primary" aria-hidden />
@@ -36,7 +36,7 @@ export function Problem() {
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
   const hubScale = useTransform(scrollYProgress, [0.5, 0.75], [0.3, 1])
   const hubOpacity = useTransform(scrollYProgress, [0.5, 0.62], [0, 1])
-  const headOpacity = useTransform(scrollYProgress, [0, 0.35], [1, 0])
+  const headOpacity = useTransform(scrollYProgress, [0.55, 0.68], [1, 0])
   const rotate = useTransform(scrollYProgress, [0.5, 0.75], [-45, 0])
 
   return (
@@ -44,7 +44,10 @@ export function Problem() {
       <div className="sticky top-0 flex h-screen items-center justify-center overflow-hidden">
         <div className="grid-lines pointer-events-none absolute inset-0 text-background" aria-hidden />
 
-        <motion.div style={{ opacity: headOpacity }} className="absolute left-4 top-20 flex max-w-md flex-col gap-3 md:left-8">
+        <motion.div
+          style={{ opacity: headOpacity }}
+          className="z-30 pointer-events-none absolute left-4 top-20 flex w-[calc(100%-2rem)] max-w-md flex-col gap-3 rounded-sm bg-foreground/95 px-3 py-3 md:left-8 md:w-auto md:bg-transparent md:px-0 md:py-0"
+        >
           <span className="font-mono text-xs uppercase tracking-widest text-primary">[ The problem ]</span>
           <h2 id="problem-title" className="display text-5xl md:text-7xl">
             Five tools.
@@ -57,20 +60,24 @@ export function Problem() {
           </p>
         </motion.div>
 
-        {tools.map((t) => (
-          <Chip key={t.label} tool={t} progress={scrollYProgress} />
-        ))}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 top-[42%] flex items-center justify-center lg:inset-y-[12vh] lg:left-auto lg:right-0 lg:w-[58vw]">
+          {tools.map((t) => (
+            <Chip key={t.label} tool={t} progress={scrollYProgress} />
+          ))}
+        </div>
 
-        <motion.div
-          style={{ scale: hubScale, opacity: hubOpacity, rotate }}
-          className="clip-slash flex flex-col items-center gap-4 bg-primary px-10 py-12 text-center text-primary-foreground md:px-20"
-        >
-          <span className="font-mono text-xs uppercase tracking-widest">Collapsed into</span>
-          <span className="display text-7xl md:text-9xl">ArenaHub</span>
-          <span className="max-w-sm text-pretty font-medium leading-relaxed">
-            One source of truth for every team, match, score and stream.
-          </span>
-        </motion.div>
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <motion.div
+            style={{ scale: hubScale, opacity: hubOpacity, rotate }}
+            className="z-20 clip-slash flex flex-col items-center gap-4 bg-primary px-6 py-10 text-center text-primary-foreground md:px-12 lg:px-16"
+          >
+            <span className="font-mono text-xs uppercase tracking-widest">Collapsed into</span>
+            <span className="display text-5xl md:text-7xl lg:text-9xl">ArenaHub</span>
+            <span className="max-w-sm text-pretty font-medium leading-relaxed">
+              One source of truth for every team, match, score and stream.
+            </span>
+          </motion.div>
+        </div>
       </div>
     </section>
   )
