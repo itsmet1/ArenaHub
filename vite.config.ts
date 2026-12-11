@@ -5,6 +5,10 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: { '@': new URL('./src', import.meta.url).pathname },
+    alias: { '@': decodeURIComponent(new URL('./src', import.meta.url).pathname) },
+  },
+  server: {
+    // FastAPI backend (backend/README.md). Same-origin in dev, so no CORS setup needed.
+    proxy: { '/api': 'http://127.0.0.1:8000' },
   },
 })

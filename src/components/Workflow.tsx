@@ -9,7 +9,7 @@ const steps = [
   { who: 'Organizer', what: 'Approves teams', detail: 'Accept, reject, or request changes.' },
   { who: 'System', what: 'Generates fixtures', detail: 'Knockout brackets or league schedules, automatically.' },
   { who: 'Scorer', what: 'Updates live scores', detail: 'Assigned scorer pushes events from the touchline.' },
-  { who: 'Viewers', what: 'Watch scores + stream', detail: 'Scoreboard and linked YouTube / Twitch side by side.' },
+  { who: 'Viewers', what: 'Watch scores + stream', detail: 'Live video streamed by ArenaHub, score overlaid on top.' },
   { who: 'System', what: 'Updates results', detail: 'Bracket advances, standings recalc, history stored.' },
 ]
 
