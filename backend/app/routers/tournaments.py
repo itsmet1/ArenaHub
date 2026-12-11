@@ -1,0 +1,265 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import (
+    MatchStatus,
+    Player,
+    Role,
+    Team,
+    TeamStatus,
+    Tournament,
+    TournamentFormat,
+    TournamentStatus,
+    User,
+)
+from ..schemas import (
+    GenerateFixturesIn,
+    MatchOut,
+    StandingsOut,
+    StatusUpdate,
+    TeamIn,
+    TeamOut,
+    TournamentIn,
+    TournamentOut,
+    TournamentUpdate,
+)
+from ..security import get_current_user, get_optional_user, require_roles
+from ..services.fixtures import generate_fixtures
+from ..services.notifications import approved_teams, notify, notify_team_captains
+from ..services.standings import compute_standings
+from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
+
+router = APIRouter(prefix="/tournaments", tags=["tournaments"])
+
+# Which status changes an organizer may make by hand.
+# in_progress and completed are set automatically (fixtures / final result).
+ALLOWED_STATUS_CHANGES = {
+    TournamentStatus.draft: {TournamentStatus.registration_open},
+    TournamentStatus.registration_open: {TournamentStatus.registration_closed},
+    TournamentStatus.registration_closed: {TournamentStatus.registration_open},
+}
+
+
+@router.get("", response_model=list[TournamentOut])
+def list_tournaments(
+    status: TournamentStatus | None = None,
+    category: str | None = None,
+    mine: bool = False,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    query = select(Tournament).order_by(Tournament.created_at.desc())
+    if status:
+        query = query.where(Tournament.status == status)
+    if category:
+        query = query.where(Tournament.category == category)
+    if mine and user:
+        query = query.where(Tournament.organizer_id == user.id)
+    tournaments = db.scalars(query).all()
+    # Drafts are only visible to their organizer (and admins)
+    visible = [t for t in tournaments if t.status != TournamentStatus.draft or is_owner(user, t)]
+    return [tournament_out(t) for t in visible]
+
+
+@router.post("", response_model=TournamentOut, status_code=201)
+def create_tournament(
+    data: TournamentIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.organizer)),
+):
+    t = Tournament(**data.model_dump(), organizer_id=user.id)
+    db.add(t)
+    db.commit()
+    return tournament_out(t)
+
+
+@router.get("/{tournament_id}", response_model=TournamentOut)
+def get_tournament(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    return tournament_out(t)
+
+
+@router.patch("/{tournament_id}", response_model=TournamentOut)
+def update_tournament(
+    tournament_id: int,
+    data: TournamentUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    changes = data.model_dump(exclude_unset=True)
+    if "max_teams" in changes and changes["max_teams"] != t.max_teams:
+        if t.status in (TournamentStatus.in_progress, TournamentStatus.completed):
+            raise HTTPException(400, "The team limit can't change after fixtures are generated")
+        approved = sum(1 for team in t.teams if team.status == TeamStatus.approved)
+        if changes["max_teams"] < approved:
+            raise HTTPException(400, f"{approved} teams are already approved; the limit can't be lower")
+    for field, value in changes.items():
+        setattr(t, field, value)
+    db.commit()
+    return tournament_out(t)
+
+
+@router.patch("/{tournament_id}/status", response_model=TournamentOut)
+def change_status(
+    tournament_id: int,
+    data: StatusUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    if data.status not in ALLOWED_STATUS_CHANGES.get(t.status, set()):
+        raise HTTPException(400, f"Can't change status from {t.status.value} to {data.status.value}")
+    t.status = data.status
+    db.commit()
+    return tournament_out(t)
+
+
+@router.delete("/{tournament_id}", status_code=204)
+def delete_tournament(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    if t.status != TournamentStatus.draft:
+        raise HTTPException(400, "Only draft tournaments can be deleted")
+    db.delete(t)
+    db.commit()
+
+
+# ---------- Teams in a tournament ----------
+@router.get("/{tournament_id}/teams", response_model=list[TeamOut])
+def list_teams(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    if is_owner(user, t):
+        return sorted(t.teams, key=lambda team: team.created_at)
+    # Everyone else sees approved teams, plus their own team if they're its captain
+    return [
+        team
+        for team in sorted(t.teams, key=lambda team: team.created_at)
+        if team.status == TeamStatus.approved or (user and team.captain_id == user.id)
+    ]
+
+
+def validate_squad(t: Tournament, data: TeamIn) -> None:
+    if not (t.min_squad <= len(data.players) <= t.max_squad):
+        raise HTTPException(400, f"Squad must have {t.min_squad} to {t.max_squad} players")
+
+
+@router.post("/{tournament_id}/teams", response_model=TeamOut, status_code=201)
+def register_team(
+    tournament_id: int,
+    data: TeamIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.captain)),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status != TournamentStatus.registration_open:
+        raise HTTPException(400, "Registration is not open for this tournament")
+    active = [team for team in t.teams if team.status != TeamStatus.rejected]
+    if any(team.captain_id == user.id for team in active):
+        raise HTTPException(409, "You already registered a team in this tournament")
+    if any(team.name.lower() == data.name.strip().lower() for team in active):
+        raise HTTPException(409, "A team with this name is already registered")
+    if len(active) >= t.max_teams:
+        raise HTTPException(400, "This tournament is full")
+    validate_squad(t, data)
+
+    team = Team(tournament_id=t.id, name=data.name.strip(), captain_id=user.id)
+    team.players = [Player(**p.model_dump()) for p in data.players]
+    db.add(team)
+    notify(
+        db,
+        t.organizer_id,
+        "team_registered",
+        f"{team.name} registered for {t.name} and is waiting for approval.",
+        f"/tournaments/{t.id}",
+    )
+    db.commit()
+    return team
+
+
+# ---------- Fixtures ----------
+@router.post("/{tournament_id}/fixtures", response_model=list[MatchOut], status_code=201)
+def create_fixtures(
+    tournament_id: int,
+    data: GenerateFixturesIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    if t.status != TournamentStatus.registration_closed:
+        raise HTTPException(400, "Close registration before generating fixtures")
+    if t.matches:
+        raise HTTPException(409, "Fixtures already exist; reset them first")
+
+    teams = sorted(approved_teams(t.teams), key=lambda team: team.created_at)
+    matches = generate_fixtures(db, t, teams, data.shuffle, data.double_round_robin)
+    t.status = TournamentStatus.in_progress
+    notify_team_captains(
+        db, teams, "fixture_published", f"Fixtures for {t.name} are published.", f"/tournaments/{t.id}"
+    )
+    db.commit()
+    return sorted(matches, key=lambda m: (m.round, m.position))
+
+
+@router.delete("/{tournament_id}/fixtures", status_code=204)
+def reset_fixtures(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    if any(m.status == MatchStatus.completed and not m.is_bye for m in t.matches):
+        raise HTTPException(400, "Results have been entered; fixtures can't be reset")
+    for m in list(t.matches):
+        m.next_match_id = None
+    db.flush()
+    t.matches.clear()
+    t.champion_team_id = None
+    t.status = TournamentStatus.registration_closed
+    db.commit()
+
+
+@router.get("/{tournament_id}/matches", response_model=list[MatchOut])
+def list_matches(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    return sorted(t.matches, key=lambda m: (m.round, m.position))
+
+
+@router.get("/{tournament_id}/standings", response_model=StandingsOut)
+def standings(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    if t.format != TournamentFormat.league:
+        raise HTTPException(400, "Standings are only for league tournaments; see the bracket")
+    return compute_standings(t)

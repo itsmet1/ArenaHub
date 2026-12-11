@@ -1,7 +1,3 @@
-import os
-
-os.environ["ARENAHUB_DATABASE_URL"] = "sqlite://"  # in-memory, set before app import
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -9,8 +5,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import main as main_mod
-from app.db import Base, get_db
-from app.media import LiveStatus, _status_from_item, get_media
+from app.database import Base, get_db
+from app.services.media import LiveStatus, _status_from_item, get_media
 from app.main import create_app
 
 

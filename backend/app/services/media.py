@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .config import get_settings
+from ..config import get_settings
 
 log = logging.getLogger("arenahub.media")
 

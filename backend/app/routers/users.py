@@ -1,0 +1,61 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Role, User
+from ..schemas import RoleUpdate, UserOut
+from ..security import require_roles
+from ..services.notifications import notify
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("", response_model=list[UserOut])
+def list_users(
+    role: Role | None = None,
+    db: Session = Depends(get_db),
+    current: User = Depends(require_roles(Role.organizer)),
+):
+    # Organizers may only look up scorers (to assign them to matches)
+    if current.role == Role.organizer and role != Role.scorer:
+        raise HTTPException(403, "Organizers can only list scorers")
+    query = select(User).order_by(User.created_at)
+    if role:
+        query = query.where(User.role == role)
+    return db.scalars(query).all()
+
+
+@router.patch("/{user_id}/role", response_model=UserOut)
+def change_role(
+    user_id: int,
+    data: RoleUpdate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles(Role.admin)),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    if user.id == admin.id and data.role != Role.admin:
+        raise HTTPException(400, "You can't remove your own admin role")
+    user.role = data.role
+    notify(db, user.id, "role_changed", f"Your role is now {data.role.value}.")
+    db.commit()
+    return user
+
+
+@router.patch("/{user_id}/active", response_model=UserOut)
+def set_active(
+    user_id: int,
+    active: bool,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles(Role.admin)),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    if user.id == admin.id:
+        raise HTTPException(400, "You can't disable yourself")
+    user.is_active = active
+    db.commit()
+    return user

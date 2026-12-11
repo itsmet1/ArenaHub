@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
-from ..db import get_db
-from ..media import LiveStatus, MediaClient, get_media
+from ..database import get_db
+from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import Channel, hash_token, new_manage_token, new_stream_key, slugify, utcnow
 from ..schemas import (
     ChannelCreate,

@@ -1,11 +1,16 @@
-# ArenaHub backend + live video streaming
+# ArenaHub backend
+
+FastAPI app for the whole platform: accounts and roles, tournaments, team registration and review,
+fixtures (knockout brackets and round-robin leagues), results, standings, notifications, and live video
+streaming. All endpoints are under **`/api/v1`**. Design diagrams (ER, use cases, state machines) are in
+[`docs/DESIGN.md`](../docs/DESIGN.md).
 
 Three processes run in development:
 
 | Process | Port(s) | What it does |
 |---|---|---|
 | **Vite** (frontend) | 3000 | React app; proxies `/api` → 8000 |
-| **FastAPI** (this folder) | 8000 | Channels, stream keys, scoreboard, auth hook for the media server |
+| **FastAPI** (this folder) | 8000 | Tournaments, teams, fixtures, results, users, notifications; streaming channels and the media server's auth hook |
 | **MediaMTX** (`media/`) | 1935 RTMP · 8890 SRT · 8889 WebRTC · 8888 HLS · 9996 replays · 9997 control API (localhost) | Receives, records and serves the video |
 
 ```
@@ -19,14 +24,44 @@ Three processes run in development:
 
 ## 1. Run the API
 
+Needs **Python 3.10+** (3.13 tested). On macOS: `brew install python@3.13`.
+
 ```bash
 cd backend
-python3 -m venv .venv
+python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --reload --port 8000
+.venv/bin/python -m app.seed       # optional: demo data (DELETES all tables, channels included)
+.venv/bin/uvicorn app.main:app --reload --port 8000     # or: pnpm dev:api from the repo root
 ```
 
 Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
+
+### Demo accounts (after `app.seed`; password `arena123` for all)
+
+| Role | Email |
+|---|---|
+| Admin | admin@arenahub.dev |
+| Organizer | organizer@arenahub.dev |
+| Scorer | scorer@arenahub.dev |
+| Viewer | viewer@arenahub.dev |
+| Team Captain | cs@arenahub.dev (also mech, eee, civil, arts, business, law, medicine, nova, hexa, rift) |
+
+Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
+part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval).
+
+### Roles
+
+Each user has one role. Sign-up offers only **Viewer** or **Team Captain**; an admin hands out Organizer and
+Scorer from the users API. Every check runs on the server (`app/security.py`, `app/routers/`).
+
+| Action | Admin | Organizer | Captain | Scorer | Viewer |
+|---|:-:|:-:|:-:|:-:|:-:|
+| View tournaments, fixtures, bracket, table | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Create a tournament | ✓ | ✓ | | | |
+| Open/close registration, review teams, generate fixtures, assign scorers | ✓ | own | | | |
+| Register a team + squad; edit it while pending | ✓ | | own | | |
+| Enter or correct a result | ✓ | own | | assigned only | |
+| Change roles, disable accounts | ✓ | | | | |
 
 SQLite (`backend/arenahub.db`) is used by default. Point at PostgreSQL with
 `ARENAHUB_DATABASE_URL=postgresql+psycopg://user:pass@localhost/arenahub` (and `pip install psycopg[binary]`).
@@ -66,7 +101,11 @@ pushes the per-channel recording settings back within ~10 s.
 
 Viewers can toggle **Low latency / Stable** in the player at any time.
 
-## API (streaming)
+## API: streaming
+
+Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
+and at http://localhost:8000/docs.
+
 
 | Method | Path | Auth |
 |---|---|---|
@@ -80,15 +119,18 @@ Viewers can toggle **Low latency / Stable** in the player at any time.
 | GET | `/api/v1/channels/{slug}/recordings` | public: replay segments with MP4 URLs |
 | POST | `/api/v1/media/auth` | called by MediaMTX only |
 
-> **Ownership is temporary.** Until user accounts land (implementation plan, Sprint 1), a channel is owned by
-> whoever holds its manage token (kept in the creator's browser). Replace `owned_channel` in
-> `app/api/channels.py` with an organizer/scorer check, and link channels to matches.
+> **Channel ownership is token-based.** A channel is owned by whoever holds its manage token (kept in the
+> creator's browser). Replace `owned_channel` in `app/routers/channels.py` with an organizer/scorer check
+> and link channels to matches when channel accounts are integrated.
 
 ## Configuration (`ARENAHUB_*` env vars or `backend/.env`)
 
 | Variable | Default | Notes |
 |---|---|---|
+| `ENV` | `development` | `production` refuses to start without a real `SECRET_KEY` |
 | `DATABASE_URL` | `sqlite:///./arenahub.db` | |
+| `SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
+| `ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
 | `MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
 | `MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
