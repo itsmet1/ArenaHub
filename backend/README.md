@@ -142,7 +142,12 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 | `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY` |
 | `ARENAHUB_DATABASE_URL` | `sqlite:///./arenahub.db` | PostgreSQL: `postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub` |
 | `ARENAHUB_SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
-| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
+| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `15` | Access token lifetime; the browser renews it silently |
+| `ARENAHUB_REFRESH_TOKEN_DAYS` | `14` | How long a sign-in lasts without activity (httpOnly cookie, rotates on use) |
+| `ARENAHUB_APP_BASE_URL` | `http://localhost:3000` | Used to build password-reset links |
+| `ARENAHUB_PASSWORD_RESET_MINUTES` | `30` | Reset-link lifetime (single use) |
+| `ARENAHUB_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FROM` / `_STARTTLS` | unset | Email delivery. Unset: emails are written to the API log instead |
+| `ARENAHUB_MAIL_OUTBOX` | unset | Development: also append unsent emails to this file |
 | `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
 | `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
 | `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |

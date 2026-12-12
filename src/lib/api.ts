@@ -111,25 +111,73 @@ export function setToken(token: string | null) {
   }
 }
 
-/** Called when the server rejects our token (expired / account disabled). */
+/** Called when the session can't be renewed (signed out elsewhere, disabled, expired). */
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+// Auth calls never trigger an automatic renewal (that would loop or hide a real failure).
+const NO_RENEW = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password']
+
+let renewing: Promise<string | null> | null = null
+
+/**
+ * Swap the httpOnly refresh cookie for a new access token. Concurrent callers share one request,
+ * so a burst of expired calls renews once. Resolves to null when the session is gone.
+ */
+export function renewSession(): Promise<string | null> {
+  renewing ??= (async () => {
+    try {
+      const res = await fetch(`${BASE}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
+      if (!res.ok) return null
+      const body = (await res.json()) as { access_token: string }
+      setToken(body.access_token)
+      return body.access_token
+    } catch {
+      return null
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
+}
+
+async function send(path: string, init: RequestInit, token: string | null): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
-  const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  let res: Response
   try {
-    res = await fetch(`${BASE}/api/v1${path}`, { ...init, headers })
+    return await fetch(`${BASE}/api/v1${path}`, { ...init, headers, credentials: 'include' })
   } catch {
     throw new ApiError(0, 'Cannot reach the ArenaHub API. Is the backend running?')
   }
+}
+
+/** True when the access token is unreadable or expires within 30 s (the payload's `exp` claim). */
+function expiresSoon(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number }
+    return !payload.exp || payload.exp * 1000 - Date.now() < 30_000
+  } catch {
+    return true
+  }
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let token = getToken()
+  // Renew before the token runs out instead of letting the request fail with a 401 first.
+  if (token && !NO_RENEW.includes(path) && expiresSoon(token)) {
+    token = (await renewSession()) ?? token
+  }
+  let res = await send(path, init, token)
+  if (res.status === 401 && token && !NO_RENEW.includes(path)) {
+    // Access tokens are short-lived: renew once with the refresh cookie and retry.
+    const fresh = await renewSession()
+    if (fresh) res = await send(path, init, fresh)
+    else onUnauthorized()
+  }
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized()
     let msg = res.statusText
     try {
       const body = await res.json()
@@ -158,6 +206,11 @@ export const api = {
     req<TokenOut>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   register: (body: RegisterInput) => req<TokenOut>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   me: () => req<User>('/auth/me'),
+  logout: () => req<void>('/auth/logout', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    req<{ detail: string }>('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, password: string) =>
+    req<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }),
 
   // streaming
   listChannels: (opts: { mine?: boolean } = {}) =>

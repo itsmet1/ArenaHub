@@ -16,11 +16,26 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./arenahub.db"
     cors_origins: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-    # Auth
+    # Auth: a short-lived access token (sent as a Bearer header) plus a long-lived refresh token in an
+    # httpOnly cookie that silently renews it; refresh tokens rotate on every use.
     secret_key: str = DEV_SECRET
     algorithm: str = "HS256"
-    access_token_minutes: int = 720
+    access_token_minutes: int = 15
+    refresh_token_days: int = 14
     bcrypt_rounds: int = 12
+
+    # Password reset links: where they point, how long they last, and how they are sent.
+    # Without SMTP settings the link is written to the API log (fine for local development).
+    app_base_url: str = "http://localhost:3000"
+    password_reset_minutes: int = 30
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "ArenaHub <no-reply@arenahub.local>"
+    smtp_starttls: bool = True
+    # Development: without SMTP, also append every email to this file (e.g. to grab a reset link).
+    mail_outbox: str = ""
 
     # Internal addresses the API uses to talk to MediaMTX (never exposed to browsers).
     mediamtx_api_url: str = "http://127.0.0.1:9997"

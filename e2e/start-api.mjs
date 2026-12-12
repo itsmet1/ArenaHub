@@ -10,10 +10,18 @@ const python = [join(backend, '.venv', 'bin', 'python'), join(backend, '.venv', 
   ?? process.env.PYTHON
   ?? 'python3'
 const db = join(backend, 'e2e.db') // *.db is git-ignored
+const outbox = join(backend, 'e2e-outbox.txt') // emails the API "sends" during the run
 const port = process.env.E2E_API_PORT ?? '8010'
-const env = { ...process.env, ARENAHUB_DATABASE_URL: `sqlite:///${db}`, ARENAHUB_ENV: 'development' }
+const env = {
+  ...process.env,
+  ARENAHUB_DATABASE_URL: `sqlite:///${db}`,
+  ARENAHUB_ENV: 'development',
+  ARENAHUB_MAIL_OUTBOX: outbox,
+  ARENAHUB_APP_BASE_URL: 'http://localhost:3100',
+}
 
 rmSync(db, { force: true })
+rmSync(outbox, { force: true })
 const seed = spawnSync(python, ['-m', 'app.seed'], { cwd: backend, env, stdio: 'inherit' })
 if (seed.status !== 0) process.exit(seed.status ?? 1)
 

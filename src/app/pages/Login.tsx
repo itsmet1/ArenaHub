@@ -68,6 +68,14 @@ export function Login() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
+        <Link to="/forgot-password" className="-mt-3 w-fit text-sm font-semibold underline underline-offset-4">
+          Forgot password?
+        </Link>
+        {params.get('reset') ? (
+          <p role="status" className="border-l-4 border-accent pl-3 text-sm">
+            Password changed. Sign in with your new password.
+          </p>
+        ) : null}
         {error ? <ErrorBar>{error}</ErrorBar> : null}
         <button
           type="submit"

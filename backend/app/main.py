@@ -94,6 +94,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origins,
+        allow_credentials=True,  # the refresh-token cookie (explicit origins only, never "*")
         allow_methods=["*"],
         allow_headers=["*"],
     )

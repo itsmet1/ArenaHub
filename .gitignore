@@ -53,3 +53,4 @@ next-env.d.ts
 # browser tests
 /test-results/
 /playwright-report/
+/backend/e2e-outbox.txt

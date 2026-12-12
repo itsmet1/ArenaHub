@@ -53,7 +53,16 @@ class SlidingWindowLimiter:
 login_failures_per_account = SlidingWindowLimiter(limit=5, window_seconds=15 * 60)
 login_failures_per_client = SlidingWindowLimiter(limit=50, window_seconds=15 * 60)
 signups_per_client = SlidingWindowLimiter(limit=20, window_seconds=60 * 60)
-ALL_LIMITERS = (login_failures_per_account, login_failures_per_client, signups_per_client)
+# Password-reset emails: stop flooding one inbox and hammering from one client.
+reset_requests_per_email = SlidingWindowLimiter(limit=3, window_seconds=60 * 60)
+reset_requests_per_client = SlidingWindowLimiter(limit=10, window_seconds=15 * 60)
+ALL_LIMITERS = (
+    login_failures_per_account,
+    login_failures_per_client,
+    signups_per_client,
+    reset_requests_per_email,
+    reset_requests_per_client,
+)
 
 
 def client_key(request: Request) -> str:

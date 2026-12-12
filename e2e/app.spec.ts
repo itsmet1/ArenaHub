@@ -1,4 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
+
+// Emails the test API "sends" (see e2e/start-api.mjs: ARENAHUB_MAIL_OUTBOX).
+const OUTBOX = fileURLToPath(new URL('../backend/e2e-outbox.txt', import.meta.url))
 
 // End-to-end walk through every role against freshly seeded demo data (see playwright.config.ts).
 // Scenarios run in order and share one page: later ones build on earlier ones (e.g. the captain
@@ -12,7 +17,7 @@ let newTournamentPath = ''
 async function login(email: string) {
   await page.goto('/login')
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill('arena123')
+  await page.getByLabel('Password', { exact: true }).fill('arena123')
   await page.getByRole('button', { name: /^sign in$/i }).click()
   await page.waitForURL(/\/tournaments$/)
 }
@@ -147,6 +152,48 @@ test('player sees their teams and schedule', async () => {
   await page.goto('/my-player')
   await expect(page.getByText('Demo Squad').first()).toBeVisible()
   await expect(page.getByText('Campus Cup').first()).toBeVisible()
+  await logout()
+})
+
+test('sessions renew silently and logging out really ends them', async () => {
+  await login('arts@arenahub.dev')
+  // the short-lived access token goes bad; the refresh cookie renews it without a sign-in
+  await page.evaluate(() => localStorage.setItem('arenahub.token', 'expired-or-garbage'))
+  await page.goto('/my-teams')
+  await expect(page.getByRole('heading', { name: /my teams/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log out' }).first()).toBeVisible()
+
+  await logout()
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Log in' }).first()).toBeVisible()
+})
+
+test('a forgotten password can be reset from the emailed link', async () => {
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await expect(page.getByRole('button', { name: /send reset link/i })).toBeVisible() // page loaded on demand
+  await page.getByLabel('Email').fill('law@arenahub.dev')
+  await page.getByRole('button', { name: /send reset link/i }).click()
+  await expect(page.getByText(/reset link is on its way/i)).toBeVisible()
+
+  let link = ''
+  await expect
+    .poll(() => {
+      const mail = existsSync(OUTBOX) ? readFileSync(OUTBOX, 'utf8') : ''
+      link = mail.match(/http\S+reset-password\?token=\S+/)?.[0] ?? ''
+      return link
+    })
+    .not.toBe('')
+  await page.goto(new URL(link).pathname + new URL(link).search)
+  await page.getByLabel(/^New password/).fill('fresh-pass-42') // label also carries the hint text
+  await page.getByLabel('Repeat new password').fill('fresh-pass-42')
+  await page.getByRole('button', { name: /save new password/i }).click()
+  await expect(page.getByText(/password changed/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  await page.getByLabel('Email').fill('law@arenahub.dev')
+  await page.getByLabel('Password', { exact: true }).fill('fresh-pass-42')
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await page.waitForURL(/\/tournaments$/)
   await logout()
 })
 
