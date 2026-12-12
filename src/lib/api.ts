@@ -5,9 +5,9 @@ export type Sport = 'football' | 'cricket' | 'esports' | 'other'
 
 export type Role = 'admin' | 'organizer' | 'captain' | 'scorer' | 'viewer'
 
-export type User = { id: number; name: string; email: string; role: Role; is_active: boolean }
+export type User = { id: number; name: string; username: string; email: string; role: Role; is_active: boolean }
 
-export type UserBrief = { id: number; name: string }
+export type UserBrief = { id: number; name: string; username: string }
 
 export type Scoreboard = {
   visible: boolean
@@ -149,7 +149,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
-export type RegisterInput = { name: string; email: string; password: string; role: 'viewer' | 'captain' }
+export type RegisterInput = { name: string; username: string; email: string; password: string; role: 'viewer' | 'captain' }
 type TokenOut = { access_token: string; user: User }
 
 export const api = {
@@ -232,12 +232,13 @@ export type TournamentInput = {
   points_loss: number
 }
 
-export type Player = { id: number; name: string; jersey_number: number | null; position: string | null }
-export type PlayerInput = Omit<Player, 'id'>
+export type Player = { id: number; name: string; username: string | null; jersey_number: number | null; position: string | null; member_status: 'pending' | 'accepted' | 'declined' }
+export type PlayerInput = { username?: string | null; name?: string | null; jersey_number: number | null; position: string | null }
 
 export type Team = {
   id: number
-  tournament_id: number
+  tournament_id: number | null
+  source_team_id: number | null
   name: string
   status: TeamStatus
   review_note: string | null
@@ -326,14 +327,17 @@ export const tournamentsApi = {
   generateFixtures: (id: number, opts: { shuffle: boolean; double_round_robin: boolean }) =>
     req<Match[]>(`/tournaments/${id}/fixtures`, json('POST', opts)),
   resetFixtures: (id: number) => req<void>(`/tournaments/${id}/fixtures`, json('DELETE')),
-  registerTeam: (id: number, body: { name: string; players: PlayerInput[] }) =>
+  registerTeam: (id: number, body: { team_id: number } | { name: string; players: PlayerInput[] }) =>
     req<Team>(`/tournaments/${id}/teams`, json('POST', body)),
 }
 
 export const teamsApi = {
   mine: () => req<Team[]>('/teams/mine'),
+  create: (body: { name: string; players: PlayerInput[] }) => req<Team>('/teams', json('POST', body)),
   get: (id: number | string) => req<Team>(`/teams/${id}`),
   update: (id: number | string, body: { name: string; players: PlayerInput[] }) => req<Team>(`/teams/${id}`, json('PUT', body)),
+  acceptInvitation: (playerId: number) => req<Team>(`/teams/invitations/${playerId}/accept`, json('POST')),
+  declineInvitation: (playerId: number) => req<{ ok: boolean; team_name: string }>(`/teams/invitations/${playerId}/decline`, json('POST')),
   review: (id: number, decision: 'approved' | 'rejected' | 'changes_requested', note: string | null) =>
     req<Team>(`/teams/${id}/review`, json('POST', { decision, note })),
   withdraw: (id: number) => req<void>(`/teams/${id}`, json('DELETE')),
@@ -349,6 +353,7 @@ export const matchesApi = {
 
 export const usersApi = {
   list: (role?: Role) => req<User[]>(`/users${role ? `?role=${role}` : ''}`),
+  lookup: (username: string) => req<User[]>(`/users/lookup?username=${encodeURIComponent(username)}`),
   setRole: (id: number, role: Role) => req<User>(`/users/${id}/role`, json('PATCH', { role })),
   setActive: (id: number, active: boolean) => req<User>(`/users/${id}/active?active=${active}`, json('PATCH')),
 }

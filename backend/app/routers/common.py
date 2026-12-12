@@ -13,9 +13,11 @@ def get_tournament_or_404(db: Session, tournament_id: int) -> Tournament:
     return t
 
 
-def is_owner(user: User | None, tournament: Tournament) -> bool:
+def is_owner(user: User | None, tournament: Tournament | None) -> bool:
     """The organizer who created the tournament, or any admin."""
-    return user is not None and (user.role == Role.admin or user.id == tournament.organizer_id)
+    return tournament is not None and user is not None and (
+        user.role == Role.admin or user.id == tournament.organizer_id
+    )
 
 
 def require_owner(user: User, tournament: Tournament) -> None:
