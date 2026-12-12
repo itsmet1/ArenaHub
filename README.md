@@ -1,0 +1,82 @@
+# ArenaHub
+
+A platform for running a campus sports or esports tournament from start to finish: registration, team
+review, fixtures (knockout brackets and leagues), results, standings, notifications, and live video
+streaming with a scoreboard overlay.
+
+CSE 3422 Software Engineering Laboratory project, United International University.
+
+| Folder | What it is |
+|---|---|
+| `src/` | Frontend: React 19, TypeScript, Vite 8, Tailwind 4 |
+| `backend/` | API: FastAPI, SQLAlchemy, Alembic (SQLite by default, PostgreSQL supported). See [backend/README.md](backend/README.md) |
+| `media/` | MediaMTX media server config (the binary is downloaded separately) |
+| `e2e/` | Playwright browser tests |
+| `deploy/` | Example production configs (nginx with HTTPS, MediaMTX with TURN) |
+| `docs/` | [Implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design diagrams](docs/DESIGN.md) |
+
+## Run it locally
+
+Needs Node 20+, pnpm, and Python 3.10+ (3.13 tested).
+
+```bash
+pnpm install
+
+cd backend
+python3.13 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m app.seed        # demo data (wipes ArenaHub tables); or: .venv/bin/alembic upgrade head
+cd ..
+```
+
+Then start these three, each in its own terminal:
+
+```bash
+pnpm dev          # web app      http://localhost:3000
+pnpm dev:api      # API          http://localhost:8000/docs
+pnpm dev:media    # MediaMTX     (download the binary into media/ first, see backend/README.md §2)
+```
+
+On Windows use `.venv\Scripts\python` instead of `.venv/bin/python`.
+
+Demo accounts after seeding use the password `arena123`: `admin@arenahub.dev`, `organizer@arenahub.dev`,
+`scorer@arenahub.dev`, `viewer@arenahub.dev`, captains such as `cs@arenahub.dev`. The full list is in the
+backend README.
+
+### From a phone
+
+- **Watch or use the site:** open `http://<laptop-ip>:3000` on the same Wi-Fi.
+- **Broadcast with the phone's camera from the browser:** run `pnpm dev:https` and open
+  `https://<laptop-ip>:3443`. Browsers only allow the camera over HTTPS, so accept the self-signed
+  certificate warning once.
+- **Broadcast with an RTMP app** (e.g. Larix): see *Testing from a phone* in the backend README.
+
+## Tests
+
+```bash
+cd backend && .venv/bin/python -m pytest -q     # API tests (add ARENAHUB_TEST_POSTGRES_URL to also run on PostgreSQL)
+pnpm typecheck
+pnpm e2e                                        # browser tests; starts its own seeded API and app
+PW_CHANNEL=chrome pnpm e2e                      # use the installed Chrome instead of Playwright's Chromium
+```
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the API tests on PostgreSQL,
+checks the migrations, then runs the typecheck, the build and the browser tests on every push and pull request.
+
+## How it fits together
+
+```
+ browser ──http/WebSocket──► Vite (dev) ──/api──────────► FastAPI ──► SQLite / PostgreSQL
+                                    └──/media/{webrtc,hls,playback}──► MediaMTX ◄── OBS / phone (RTMP, SRT, WHIP)
+```
+
+- Pages update by themselves: the API pushes "something changed" signals over one WebSocket
+  (`/api/v1/ws`), and the page refetches what it shows.
+- Video: WebRTC for under 1 s of delay, HLS as the fallback that plays everywhere, recordings for replays.
+  MediaMTX asks the API before every publish or play.
+
+## Working on the project
+
+- Work on a feature branch, then open a pull request to `main`.
+- Database changes need an Alembic migration (`backend/README.md`, *Database migrations*).
+- Never commit `backend/.env`, databases, recordings or the MediaMTX binary (all git-ignored).

@@ -60,8 +60,8 @@ part played), **Valorant Campus Open** (esports, registration open, teams awaiti
 
 ### Roles
 
-Each user has one role. Sign-up offers only **Viewer** or **Team Captain**; an admin hands out Organizer and
-Scorer from the users API. Every check runs on the server (`app/security.py`, `app/routers/`).
+Each user has one role. Sign-up offers **Viewer**, **Player** or **Team Captain**; an admin hands out Organizer and
+Scorer on the Users page. Viewers who accept a team invitation become Players. Every check runs on the server (`app/security.py`, `app/routers/`).
 
 | Action | Admin | Organizer | Captain | Scorer | Viewer |
 |---|:-:|:-:|:-:|:-:|:-:|
