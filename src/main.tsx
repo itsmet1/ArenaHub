@@ -26,6 +26,8 @@ const TeamForm = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.Tea
 const CreateTeam = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.CreateTeam)
 const MyTeams = page(() => import('@/tournaments/pages/MyTeams'), (m) => m.MyTeams)
 const ScorerMatches = page(() => import('@/tournaments/pages/ScorerMatches'), (m) => m.ScorerMatches)
+const MyPlayer = page(() => import('@/app/pages/MyPlayer'), (m) => m.MyPlayer)
+const PlayerTeamDetails = page(() => import('@/app/pages/MyPlayer'), (m) => m.PlayerTeamDetails)
 
 /** Shown for the split second a page's code is downloading: same background, no layout jump. */
 function PageFallback() {
@@ -82,6 +84,8 @@ createRoot(document.getElementById('root')!).render(
             <Route path="teams/:teamId/edit" element={<TeamForm />} />
             <Route path="my-teams" element={<MyTeams />} />
             <Route path="scorer" element={<ScorerMatches />} />
+            <Route path="my-player" element={<MyPlayer />} />
+            <Route path="player-teams/:teamId" element={<PlayerTeamDetails />} />
             <Route path="admin/users" element={<AdminUsers />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="*" element={<App />} />

@@ -12,6 +12,7 @@ function navLinks(user: User | null) {
     { to: '/tournaments', label: 'Tournaments', show: true },
     { to: '/live', label: 'Watch', show: true },
     { to: '/my-teams', label: 'My teams', show: can.captain(user) },
+    { to: '/my-player', label: 'My player page', show: can.player(user) },
     { to: '/scorer', label: 'My matches', show: can.score(user) },
     { to: '/admin/users', label: 'Users', show: can.admin(user) },
   ].filter((l) => l.show)

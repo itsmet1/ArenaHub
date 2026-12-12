@@ -37,6 +37,21 @@ def my_teams(db: Session = Depends(get_db), user: User = Depends(require_roles(R
     ).all()
 
 
+@router.get("/memberships", response_model=list[TeamOut])
+def my_memberships(db: Session = Depends(get_db), user: User = Depends(require_roles(Role.player))):
+    teams = db.scalars(
+        select(Team)
+        .join(Player, Player.team_id == Team.id)
+        .where(
+            Player.user_id == user.id,
+            Player.member_status == "accepted",
+        )
+        .order_by(Team.created_at.desc())
+        .distinct()
+    ).all()
+    return teams
+
+
 @router.post("/invitations/{player_id}/accept", response_model=TeamOut)
 def accept_team_invitation(
     player_id: int,
@@ -51,6 +66,8 @@ def accept_team_invitation(
     if player.member_status == "accepted":
         return player.team
     player.member_status = "accepted"
+    if user.role == Role.viewer:
+        user.role = Role.player
     invitation = db.scalar(
         select(Notification).where(
             Notification.user_id == user.id,
@@ -152,6 +169,13 @@ def get_team(
         team.status == TeamStatus.approved
         or is_owner(user, team.tournament)
         or (user and user.id == team.captain_id)
+        or (
+            user
+            and any(
+                player.user_id == user.id and player.member_status == "accepted"
+                for player in team.players
+            )
+        )
     )
     if not can_see:
         raise HTTPException(404, "Team not found")

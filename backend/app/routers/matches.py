@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Match, MatchStatus, Role, User
+from ..models import Match, MatchStatus, Player, Role, Team, User
 from ..schemas import MatchOut, MatchUpdate, MatchWithTournament, ResultIn
 from ..security import get_current_user, require_roles
 from ..services.fixtures import record_result
@@ -24,6 +24,40 @@ def label(m: Match) -> str:
     home = m.home_team.name if m.home_team else "TBD"
     away = m.away_team.name if m.away_team else "TBD"
     return f"{home} vs {away}"
+
+
+@router.get("/player-schedule", response_model=list[MatchWithTournament])
+def player_schedule(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.player)),
+):
+    team_ids = db.scalars(
+        select(Player.team_id).where(
+            Player.user_id == user.id,
+            Player.member_status == "accepted",
+        )
+    ).all()
+    if not team_ids:
+        return []
+    clone_team_ids = db.scalars(
+        select(Team.id).where(Team.source_team_id.in_(team_ids))
+    ).all()
+    team_ids = list(set(team_ids + clone_team_ids))
+    matches = db.scalars(
+        select(Match)
+        .where(
+            (Match.home_team_id.in_(team_ids))
+            | (Match.away_team_id.in_(team_ids))
+        )
+        .order_by(Match.status, Match.round, Match.position)
+    ).all()
+    return [
+        MatchWithTournament(
+            **MatchOut.model_validate(match).model_dump(),
+            tournament_name=match.tournament.name,
+        )
+        for match in matches
+    ]
 
 
 @router.get("/assigned", response_model=list[MatchWithTournament])
