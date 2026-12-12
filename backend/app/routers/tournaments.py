@@ -20,6 +20,7 @@ from ..schemas import (
     StandingsOut,
     StatusUpdate,
     TeamIn,
+    TeamRegistration,
     TeamOut,
     TournamentIn,
     TournamentOut,
@@ -29,6 +30,7 @@ from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
 from ..services.notifications import approved_teams, notify, notify_team_captains
 from ..services.standings import compute_standings
+from ..services.team_members import build_players
 from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
@@ -165,7 +167,7 @@ def validate_squad(t: Tournament, data: TeamIn) -> None:
 @router.post("/{tournament_id}/teams", response_model=TeamOut, status_code=201)
 def register_team(
     tournament_id: int,
-    data: TeamIn,
+    data: TeamRegistration,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.captain)),
 ):
@@ -175,14 +177,45 @@ def register_team(
     active = [team for team in t.teams if team.status != TeamStatus.rejected]
     if any(team.captain_id == user.id for team in active):
         raise HTTPException(409, "You already registered a team in this tournament")
-    if any(team.name.lower() == data.name.strip().lower() for team in active):
-        raise HTTPException(409, "A team with this name is already registered")
     if len(active) >= t.max_teams:
         raise HTTPException(400, "This tournament is full")
-    validate_squad(t, data)
 
-    team = Team(tournament_id=t.id, name=data.name.strip(), captain_id=user.id)
-    team.players = [Player(**p.model_dump()) for p in data.players]
+    if data.team_id is not None:
+        source = db.get(Team, data.team_id)
+        if source is None or source.tournament_id is not None:
+            raise HTTPException(404, "Reusable team not found")
+        if source.captain_id != user.id:
+            raise HTTPException(403, "You can only register one of your own teams")
+        name = source.name
+        if any(team.name.lower() == name.lower() for team in active):
+            raise HTTPException(409, "A team with this name is already registered")
+        accepted_players = [p for p in source.players if p.member_status == "accepted"]
+        if not (t.min_squad <= len(accepted_players) <= t.max_squad):
+            raise HTTPException(400, f"Squad must have {t.min_squad} to {t.max_squad} players")
+        team = Team(
+            tournament_id=t.id,
+            source_team_id=source.id,
+            name=name,
+            captain_id=user.id,
+            status=TeamStatus.pending,
+        )
+        team.players = [
+            Player(
+                user_id=p.user_id,
+                name=p.name,
+                jersey_number=p.jersey_number,
+                position=p.position,
+                member_status="accepted",
+            )
+            for p in accepted_players
+        ]
+    else:
+        inline = TeamIn(name=data.name, players=data.players or [])
+        if any(team.name.lower() == inline.name.strip().lower() for team in active):
+            raise HTTPException(409, "A team with this name is already registered")
+        validate_squad(t, inline)
+        team = Team(tournament_id=t.id, name=inline.name.strip(), captain_id=user.id)
+        team.players = build_players(db, inline.players)
     db.add(team)
     notify(
         db,

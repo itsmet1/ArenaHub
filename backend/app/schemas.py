@@ -14,6 +14,7 @@ class ORM(BaseModel):
 # ---------- Auth & users ----------
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
+    username: str = Field(min_length=3, max_length=30)
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     # Self sign-up can only pick these two; admin assigns organizer/scorer/admin.
@@ -28,6 +29,7 @@ class LoginIn(BaseModel):
 class UserOut(ORM):
     id: int
     name: str
+    username: str
     email: str
     role: Role
     is_active: bool
@@ -36,6 +38,7 @@ class UserOut(ORM):
 class UserBrief(ORM):
     id: int
     name: str
+    username: str
 
 
 class TokenOut(BaseModel):
@@ -119,21 +122,42 @@ class TournamentOut(ORM):
 
 # ---------- Teams ----------
 class PlayerIn(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    username: str | None = Field(default=None, min_length=3, max_length=30)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
     jersey_number: int | None = Field(default=None, ge=0, le=999)
     position: str | None = Field(default=None, max_length=50)
+
+    @model_validator(mode="after")
+    def require_username_or_name(self):
+        if not self.username and not self.name:
+            raise ValueError("Provide either a username or a name")
+        return self
 
 
 class PlayerOut(ORM):
     id: int
     name: str
+    username: str | None = None
     jersey_number: int | None
     position: str | None
+    member_status: str = "accepted"
 
 
 class TeamIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     players: list[PlayerIn]
+
+
+class TeamRegistration(BaseModel):
+    team_id: int | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    players: list[PlayerIn] | None = None
+
+    @model_validator(mode="after")
+    def require_team_or_details(self):
+        if self.team_id is None and (not self.name or self.players is None):
+            raise ValueError("Provide team_id or team name and players")
+        return self
 
 
 class TeamReview(BaseModel):
@@ -143,7 +167,8 @@ class TeamReview(BaseModel):
 
 class TeamOut(ORM):
     id: int
-    tournament_id: int
+    tournament_id: int | None
+    source_team_id: int | None = None
     name: str
     status: TeamStatus
     review_note: str | None

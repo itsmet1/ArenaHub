@@ -13,7 +13,7 @@ import {
   UserPlus,
   type LucideIcon,
 } from 'lucide-react'
-import { notificationsApi, type Notification } from '@/lib/api'
+import { notificationsApi, teamsApi, type Notification } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { RequireUser } from '../Gate'
 import { Container, Empty, Loading, PageHeader, outlineCls, useLoad } from '../kit'
@@ -30,6 +30,9 @@ const KINDS: Record<string, { label: string; icon: LucideIcon }> = {
   scorer_assigned: { label: 'Scorer assigned', icon: Crosshair },
   result_available: { label: 'Result available', icon: Trophy },
   role_changed: { label: 'Role changed', icon: KeyRound },
+  team_invitation: { label: 'Team invitation', icon: UserPlus },
+  team_invitation_accepted: { label: 'Invitation accepted', icon: CheckCircle2 },
+  team_invitation_declined: { label: 'Invitation declined', icon: CircleX },
 }
 
 export function Notifications() {
@@ -86,25 +89,81 @@ function List() {
             {data.map((n) => {
               const kind = KINDS[n.type] ?? { label: n.type.replaceAll('_', ' '), icon: Bell }
               const Icon = kind.icon
+              const invitationPlayerId =
+                n.type === 'team_invitation' && n.link?.startsWith('/teams/invitations/')
+                  ? Number(n.link.split('/')[3])
+                  : null
               return (
                 <li key={n.id} className="border-b-2 border-foreground last:border-b-0">
-                  <button
-                    type="button"
-                    onClick={() => open(n)}
-                    className={cn(
-                      'flex w-full items-start gap-4 px-4 py-4 text-left transition-colors hover:bg-foreground hover:text-background md:px-6',
-                      !n.is_read && 'bg-primary/10',
-                    )}
-                  >
-                    <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
-                    <span className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest opacity-70">
-                        {!n.is_read ? <span className="size-2 rounded-full bg-primary" aria-label="Unread" /> : null}
-                        {kind.label} · {timeAgo(n.created_at)}
+                  {invitationPlayerId ? (
+                    <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-6', !n.is_read && 'bg-primary/10')}>
+                      <div className="flex items-start gap-4">
+                        <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                        <span className="flex min-w-0 flex-1 flex-col gap-1">
+                          <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">{kind.label} · {timeAgo(n.created_at)}</span>
+                          <span className={cn(!n.is_read && 'font-semibold')}>{n.message}</span>
+                        </span>
+                      </div>
+                      <div className="flex gap-2 pl-9">
+                        <button type="button" className={outlineCls} onClick={async () => {
+                          try {
+                            const team = await teamsApi.acceptInvitation(invitationPlayerId)
+                            setData((list) => list?.map((item) =>
+                              item.id === n.id
+                                ? {
+                                    ...item,
+                                    type: 'team_invitation_accepted',
+                                    message: `You accepted the invitation to join ${team.name}.`,
+                                    link: `/teams/${team.id}`,
+                                    is_read: true,
+                                  }
+                                : item
+                            ) ?? null)
+                            window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
+                          } catch (err) {
+                            setData((list) => list ?? null)
+                          }
+                        }}>Accept</button>
+                        <button type="button" className={outlineCls} onClick={async () => {
+                          try {
+                            const result = await teamsApi.declineInvitation(invitationPlayerId)
+                            setData((list) => list?.map((item) =>
+                              item.id === n.id
+                                ? {
+                                    ...item,
+                                    type: 'team_invitation_declined',
+                                    message: `You declined the invitation to join ${result.team_name}.`,
+                                    link: null,
+                                    is_read: true,
+                                  }
+                                : item
+                            ) ?? null)
+                            window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
+                          } catch (err) {
+                            setData((list) => list ?? null)
+                          }
+                        }}>Decline</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => open(n)}
+                      className={cn(
+                        'flex w-full items-start gap-4 px-4 py-4 text-left transition-colors hover:bg-foreground hover:text-background md:px-6',
+                        !n.is_read && 'bg-primary/10',
+                      )}
+                    >
+                      <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest opacity-70">
+                          {!n.is_read ? <span className="size-2 rounded-full bg-primary" aria-label="Unread" /> : null}
+                          {kind.label} · {timeAgo(n.created_at)}
+                        </span>
+                        <span className={cn(!n.is_read && 'font-semibold')}>{n.message}</span>
                       </span>
-                      <span className={cn(!n.is_read && 'font-semibold')}>{n.message}</span>
-                    </span>
-                  </button>
+                    </button>
+                  )}
                 </li>
               )
             })}

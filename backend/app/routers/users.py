@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -9,6 +9,24 @@ from ..security import require_roles
 from ..services.notifications import notify
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("/lookup", response_model=list[UserOut])
+def lookup_users(
+    username: str,
+    db: Session = Depends(get_db),
+    current: User = Depends(require_roles(Role.captain)),
+):
+    if len(username.strip()) < 2:
+        raise HTTPException(422, "Enter at least 2 characters")
+    prefix = username.strip().lower()
+    users = db.scalars(
+        select(User)
+        .where(User.is_active.is_(True), func.lower(User.username).startswith(prefix))
+        .order_by(User.username)
+        .limit(10)
+    ).all()
+    return users
 
 
 @router.get("", response_model=list[UserOut])

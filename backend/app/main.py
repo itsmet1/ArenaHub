@@ -58,6 +58,20 @@ def check_schema() -> None:
                 "The database was created by an older ArenaHub version (channels have no owner). "
                 "Reset it with `python -m app.seed` (demo data) or delete backend/arenahub.db."
             )
+    if "users" in insp.get_table_names():
+        columns = {c["name"] for c in insp.get_columns("users")}
+        if "username" not in columns:
+            raise RuntimeError(
+                "The database was created by an older ArenaHub version (users have no username). "
+                "Reset it with `python -m app.seed` (demo data) or delete backend/arenahub.db."
+            )
+    if "players" in insp.get_table_names():
+        columns = {c["name"] for c in insp.get_columns("players")}
+        if "member_status" not in columns:
+            raise RuntimeError(
+                "The database was created by an older ArenaHub version (team memberships are not invitational). "
+                "Reset it with `python -m app.seed` (demo data) or delete backend/arenahub.db."
+            )
 
 
 @contextlib.asynccontextmanager

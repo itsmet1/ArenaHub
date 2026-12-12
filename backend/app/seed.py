@@ -49,8 +49,9 @@ def run():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
 
-    def user(name, email, role):
-        u = User(name=name, email=email, password_hash=hash_password(PASSWORD), role=role)
+    def user(name, email, role, username=None):
+        u = User(name=name, username=username or email.split("@")[0], email=email,
+                 password_hash=hash_password(PASSWORD), role=role)
         db.add(u)
         return u
 

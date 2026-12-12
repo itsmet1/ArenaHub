@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -15,8 +15,14 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
     email = data.email.lower()
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(409, "An account with this email already exists")
+    username = data.username.strip()
+    if not username.replace("_", "").replace("-", "").replace(".", "").isalnum():
+        raise HTTPException(422, "Username may only contain letters, numbers, dots, underscores, and hyphens")
+    if db.scalar(select(User).where(func.lower(User.username) == username.lower())):
+        raise HTTPException(409, "That username is already taken")
     user = User(
         name=data.name.strip(),
+        username=username,
         email=email,
         password_hash=hash_password(data.password),
         role=Role(data.role),
