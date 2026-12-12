@@ -31,3 +31,6 @@ next-env.d.ts
 # media server
 /media/recordings
 /media/mediamtx
+
+# Local VS Code settings
+.vscode/
