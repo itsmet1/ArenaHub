@@ -8,7 +8,18 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..database import get_db
 from ..services.media import LiveStatus, MediaClient, get_media
-from ..models import Channel, Role, User, new_stream_key, slugify, utcnow
+from ..models import (
+    Channel,
+    Match,
+    MatchStatus,
+    Role,
+    Tournament,
+    TournamentStatus,
+    User,
+    new_stream_key,
+    slugify,
+    utcnow,
+)
 from ..schemas import (
     ChannelCreate,
     ChannelCreated,
@@ -17,6 +28,7 @@ from ..schemas import (
     ChannelUpdate,
     IngestOut,
     LiveOut,
+    MatchLink,
     PlaybackUrls,
     Recording,
     Scoreboard,
@@ -33,6 +45,62 @@ def can_manage(user: Optional[User], ch: Channel) -> bool:
     return user is not None and (user.role == Role.admin or user.id == ch.owner_id)
 
 
+def match_link(m: Match) -> MatchLink:
+    return MatchLink(
+        id=m.id,
+        tournament_id=m.tournament_id,
+        tournament_name=m.tournament.name,
+        round_name=m.round_name,
+        home_team=m.home_team.name if m.home_team else "TBD",
+        away_team=m.away_team.name if m.away_team else "TBD",
+        status=m.status,
+        scheduled_at=m.scheduled_at,
+        home_score=m.home_score,
+        away_score=m.away_score,
+    )
+
+
+def scoreboard_for(ch: Channel) -> Scoreboard:
+    """The overlay. A linked fixture supplies the team names; once its result is confirmed, the
+    official score replaces the one typed in the studio (live goal events are a later sprint)."""
+    board = Scoreboard(
+        visible=ch.scoreboard_visible,
+        home_team=ch.home_team,
+        away_team=ch.away_team,
+        home_score=ch.home_score,
+        away_score=ch.away_score,
+        clock=ch.clock_label,
+    )
+    m = ch.match
+    if m is not None:
+        board.home_team = m.home_team.name if m.home_team else "TBD"
+        board.away_team = m.away_team.name if m.away_team else "TBD"
+        if m.status == MatchStatus.completed and m.home_score is not None and m.away_score is not None:
+            board.home_score, board.away_score, board.official = m.home_score, m.away_score, True
+    return board
+
+
+def may_link(user: User, m: Match) -> bool:
+    """Who may put a fixture on a stream: its organizer, its assigned scorer, or an admin."""
+    return (
+        user.role == Role.admin
+        or user.id == m.tournament.organizer_id
+        or (user.role == Role.scorer and m.scorer_id == user.id)
+    )
+
+
+def resolve_match(db: Session, user: User, match_id: int) -> Match:
+    m = db.get(Match, match_id)
+    if m is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Match not found")
+    if m.is_bye:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A bye isn't played, so it can't be streamed")
+    if not may_link(user, m):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Only the tournament's organizer or the match's scorer can link this match")
+    return m
+
+
 def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None) -> ChannelOut:
     return ChannelOut(
         slug=ch.slug,
@@ -44,14 +112,8 @@ def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None
         record=ch.record,
         created_at=ch.created_at,
         last_live_at=ch.last_live_at,
-        scoreboard=Scoreboard(
-            visible=ch.scoreboard_visible,
-            home_team=ch.home_team,
-            away_team=ch.away_team,
-            home_score=ch.home_score,
-            away_score=ch.away_score,
-            clock=ch.clock_label,
-        ),
+        scoreboard=scoreboard_for(ch),
+        match=match_link(ch.match) if ch.match else None,
         playback=PlaybackUrls(
             whep=f"{s.public_webrtc_url}/{ch.media_path}/whep",
             hls=f"{s.public_hls_url}/{ch.media_path}/index.m3u8",
@@ -101,6 +163,7 @@ def owned_channel(
 @router.get("", response_model=ChannelList)
 async def list_channels(
     mine: bool = False,
+    tournament_id: Optional[int] = None,
     db: Session = Depends(get_db),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
@@ -111,6 +174,9 @@ async def list_channels(
         if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Log in to see your channels")
         query = query.where(Channel.owner_id == user.id)
+    if tournament_id is not None:
+        # Streams of this tournament's fixtures (the fixture list shows "Watch" links).
+        query = query.join(Match, Channel.match_id == Match.id).where(Match.tournament_id == tournament_id)
     channels = db.scalars(query).all()
     statuses = await media.all_statuses()
     items = []
@@ -133,7 +199,9 @@ async def create_channel(
     s: Settings = Depends(get_settings),
     user: User = Depends(require_roles(Role.organizer, Role.scorer)),
 ):
+    match = resolve_match(db, user, body.match_id) if body.match_id is not None else None
     ch = Channel(
+        match=match,
         slug=slugify(body.title),
         title=body.title.strip(),
         sport=body.sport,
@@ -148,6 +216,29 @@ async def create_channel(
     await media.set_recording(ch.media_path, ch.record)
     st = await media.path_status(ch.media_path)
     return ChannelCreated(channel=to_out(ch, st, s, user), ingest=ingest_for(ch, s))
+
+
+@router.get("/linkable-matches", response_model=List[MatchLink])
+def linkable_matches(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.organizer, Role.scorer)),
+):
+    """Fixtures the user may put on a stream: not yet played, in a tournament with published
+    fixtures, and organized by them / assigned to them (admins: all)."""
+    query = (
+        select(Match)
+        .join(Tournament, Match.tournament_id == Tournament.id)
+        .where(
+            Match.is_bye.is_(False),
+            Match.status != MatchStatus.completed,
+            Tournament.status.in_([TournamentStatus.registration_closed, TournamentStatus.in_progress]),
+        )
+        .order_by(Tournament.name, Match.round, Match.position)
+        .limit(300)
+    )
+    if user.role != Role.admin:
+        query = query.where((Tournament.organizer_id == user.id) | (Match.scorer_id == user.id))
+    return [match_link(m) for m in db.scalars(query).all() if may_link(user, m)]
 
 
 @router.get("/{slug}", response_model=ChannelOut)
@@ -170,6 +261,12 @@ async def update_channel(
     user: User = Depends(get_current_user),
 ):
     data = body.model_dump(exclude_unset=True)
+    if "match_id" in data:
+        match_id = data.pop("match_id")
+        if match_id is None:
+            ch.match = None
+        elif match_id != ch.match_id:
+            ch.match = resolve_match(db, user, match_id)
     if "clock_label" in data:
         data["clock_label"] = data["clock_label"] or ""
     for k, v in data.items():

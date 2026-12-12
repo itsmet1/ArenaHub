@@ -16,6 +16,22 @@ export type Scoreboard = {
   home_score: number
   away_score: number
   clock: string
+  /** The score is the linked fixture's confirmed result (not typed in the studio). */
+  official: boolean
+}
+
+/** The fixture a stream shows. */
+export type MatchLink = {
+  id: number
+  tournament_id: number
+  tournament_name: string
+  round_name: string
+  home_team: string
+  away_team: string
+  status: Match['status']
+  scheduled_at: string | null
+  home_score: number | null
+  away_score: number | null
 }
 
 export type LiveStatus = {
@@ -41,6 +57,7 @@ export type Channel = {
   created_at: string
   last_live_at: string | null
   scoreboard: Scoreboard
+  match: MatchLink | null
   playback: { whep: string; hls: string }
   status: LiveStatus
 }
@@ -64,6 +81,7 @@ export type ChannelInput = {
   home_team?: string
   away_team?: string
   record?: boolean
+  match_id?: number | null
 }
 
 export type ChannelPatch = Partial<{
@@ -77,6 +95,7 @@ export type ChannelPatch = Partial<{
   clock_label: string
   scoreboard_visible: boolean
   record: boolean
+  match_id: number | null
 }>
 
 export class ApiError extends Error {
@@ -223,8 +242,13 @@ export const api = {
     req<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }),
 
   // streaming
-  listChannels: (opts: { mine?: boolean } = {}) =>
-    req<{ items: Channel[] }>(`/channels${opts.mine ? '?mine=true' : ''}`).then((r) => r.items),
+  listChannels: (opts: { mine?: boolean; tournamentId?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (opts.mine) q.set('mine', 'true')
+    if (opts.tournamentId != null) q.set('tournament_id', String(opts.tournamentId))
+    return req<{ items: Channel[] }>(`/channels${q.size ? `?${q}` : ''}`).then((r) => r.items)
+  },
+  linkableMatches: () => req<MatchLink[]>('/channels/linkable-matches'),
   getChannel: (slug: string) => req<Channel>(`/channels/${slug}`),
   createChannel: (body: ChannelInput) =>
     req<{ channel: Channel; ingest: Ingest }>('/channels', { method: 'POST', body: JSON.stringify(body) }),

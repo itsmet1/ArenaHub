@@ -213,6 +213,10 @@ class Channel(Base):
 
     stream_key: Mapped[str] = mapped_column(String(64), default=new_stream_key)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # The fixture being broadcast, if any: the overlay then shows its teams and official result.
+    match_id: Mapped[int | None] = mapped_column(
+        ForeignKey("matches.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     record: Mapped[bool] = mapped_column(Boolean, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -220,6 +224,7 @@ class Channel(Base):
     last_live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     owner: Mapped[User] = relationship()
+    match: Mapped[Match | None] = relationship()
 
     @property
     def media_path(self) -> str:

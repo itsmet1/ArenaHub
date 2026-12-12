@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (
+    Channel,
     MatchStatus,
     Player,
     Role,
@@ -265,6 +266,10 @@ def reset_fixtures(
         raise HTTPException(400, "Results have been entered; fixtures can't be reset")
     for m in list(t.matches):
         m.next_match_id = None
+    # Streams showing these fixtures keep running, just without the link.
+    match_ids = [m.id for m in t.matches]
+    for ch in db.scalars(select(Channel).where(Channel.match_id.in_(match_ids))):
+        ch.match_id = None
     db.flush()
     t.matches.clear()
     t.champion_team_id = None

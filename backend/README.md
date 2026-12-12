@@ -122,10 +122,11 @@ and at http://localhost:8000/docs.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in) |
+| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in). `?tournament_id=`: streams of that tournament's fixtures |
+| GET | `/api/v1/channels/linkable-matches` | Organizer, Scorer or Admin: unplayed fixtures you may put on a stream |
 | POST | `/api/v1/channels` | Organizer, Scorer or Admin: you become the owner; returns ingest details |
 | GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status, owner, `can_manage` |
-| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag |
+| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag. `match_id` links a fixture (its organizer, assigned scorer or an admin; `null` unlinks): the overlay then shows its teams and, once confirmed, the official result |
 | DELETE | `/api/v1/channels/{slug}` | owner or admin |
 | GET | `/api/v1/channels/{slug}/ingest` | owner or admin: RTMP/SRT/WHIP URLs + stream key |
 | POST | `/api/v1/channels/{slug}/rotate-key` | owner or admin |

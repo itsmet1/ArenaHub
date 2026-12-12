@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { Clapperboard, Play, Settings2 } from 'lucide-react'
+import { Clapperboard, Play, Settings2, Trophy } from 'lucide-react'
 import { api, ApiError, type Recording } from '@/lib/api'
+import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { Player } from '../Player'
 import { CopyField, ErrorBar, Page, Tag, formatDuration, timeAgo, useNow, usePoll } from '@/app/ui'
 
 export function Watch() {
   const { slug = '' } = useParams()
-  const { data: channel, error } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
+  const { data: channel, error, refresh } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
+  // The linked fixture's confirmed result replaces the overlay score as soon as it is entered.
+  useLiveTopics([channel?.match && `tournament:${channel.match.tournament_id}`], refresh)
   const [recordings, setRecordings] = useState<Recording[] | null>(null)
   const [vod, setVod] = useState<Recording | null>(null)
   const now = useNow(1000)
@@ -51,6 +54,15 @@ export function Watch() {
               {channel ? `${channel.sport} · ${st?.live ? 'On air' : 'Off air'} · by ${channel.owner.name}` : 'Loading'}
             </Tag>
             <h1 className="display text-5xl md:text-7xl">{channel?.title ?? '—'}</h1>
+            {channel?.match ? (
+              <Link
+                to={`/tournaments/${channel.match.tournament_id}?tab=fixtures`}
+                className="flex w-fit items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
+              >
+                <Trophy className="size-4" aria-hidden />
+                {channel.match.home_team} vs {channel.match.away_team} · {channel.match.round_name} · {channel.match.tournament_name}
+              </Link>
+            ) : null}
           </div>
           {channel?.can_manage ? (
             <Link

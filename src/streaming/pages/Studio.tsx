@@ -15,7 +15,8 @@ import {
   Trash2,
   Video,
 } from 'lucide-react'
-import { api, ApiError, type Channel, type ChannelPatch, type Ingest } from '@/lib/api'
+import { api, ApiError, type Channel, type ChannelPatch, type Ingest, type MatchLink } from '@/lib/api'
+import { useLiveTopics } from '@/lib/realtime'
 import { useAuth } from '@/lib/auth'
 import { GateMessage, RequireUser } from '@/app/Gate'
 import { cn } from '@/lib/utils'
@@ -111,13 +112,15 @@ function StudioAccess() {
 
 function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest; onIngest: (i: Ingest) => void }) {
   const nav = useNavigate()
-  const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
+  const { data: channel, error, setData, refresh } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
+  // A linked fixture's result shows on the overlay as soon as it is confirmed.
+  useLiveTopics([channel?.match && `tournament:${channel.match.tournament_id}`], refresh)
   const [mode, setMode] = useState<Mode>('browser')
   const bc = useBroadcast(ingest)
   const now = useNow(1000)
 
   const patch = async (body: ChannelPatch) => {
-    if (channel) {
+    if (channel && body.match_id === undefined) {
       // optimistic: reflect the change immediately
       const sb = { ...channel.scoreboard }
       if (body.home_team !== undefined) sb.home_team = body.home_team
@@ -130,7 +133,8 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
     }
     try {
       setData(await api.updateChannel(slug, body))
-    } catch {
+    } catch (e) {
+      if (body.match_id !== undefined) throw e // the match picker shows why
       /* next poll restores server state */
     }
   }
@@ -507,8 +511,69 @@ const CLOCK_PRESETS: Record<Channel['sport'], string[]> = {
   other: ['Live', 'Break', 'Final'],
 }
 
-function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => void }) {
+function matchLabel(m: MatchLink) {
+  return `${m.home_team} vs ${m.away_team} · ${m.round_name} · ${m.tournament_name}`
+}
+
+/** Put a fixture on this stream: its teams (and, once confirmed, its result) drive the overlay. */
+function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
+  const [options, setOptions] = useState<MatchLink[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.linkableMatches().then(setOptions, () => setOptions([]))
+  }, [])
+  const linked = channel.match
+  const list = options ?? []
+  const all = linked && !list.some((m) => m.id === linked.id) ? [linked, ...list] : list
+
+  const choose = async (value: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await onPatch({ match_id: value ? Number(value) : null })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Fixture on this stream">
+        <select
+          className={inputCls}
+          value={linked?.id ?? ''}
+          disabled={busy || options === null}
+          onChange={(e) => void choose(e.target.value)}
+        >
+          <option value="">Not linked: type the team names</option>
+          {all.map((m) => (
+            <option key={m.id} value={m.id}>
+              {matchLabel(m)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {linked ? (
+        <Link
+          to={`/tournaments/${linked.tournament_id}?tab=fixtures`}
+          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary hover:opacity-100"
+        >
+          <ExternalLink className="size-3" aria-hidden /> Open {linked.tournament_name} fixtures
+        </Link>
+      ) : options && !options.length ? (
+        <p className="text-xs opacity-60">No upcoming fixtures you organize or score.</p>
+      ) : null}
+      {error ? <ErrorBar>{error}</ErrorBar> : null}
+    </div>
+  )
+}
+
+function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
   const sb = channel.scoreboard
+  const linked = Boolean(channel.match)
   const [home, setHome] = useState(sb.home_team)
   const [away, setAway] = useState(sb.away_team)
   const [clock, setClock] = useState(sb.clock)
@@ -536,8 +601,15 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
     <section className="flex flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
         <span>Scoreboard overlay</span>
-        <span className="text-primary">Updates viewers in ~3 s</span>
+        <span className="text-primary">Updates viewers instantly</span>
       </div>
+
+      <MatchPicker channel={channel} onPatch={onPatch} />
+      {sb.official ? (
+        <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
+          Showing the <strong>official result</strong> confirmed for this fixture.
+        </p>
+      ) : null}
 
       {(['home', 'away'] as const).map((side) => {
         const score = side === 'home' ? sb.home_score : sb.away_score
@@ -547,20 +619,22 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
             <input
               aria-label={`${side} team name`}
               maxLength={40}
+              readOnly={linked}
+              title={linked ? 'Set by the linked fixture' : undefined}
               placeholder={side === 'home' ? 'Home team' : 'Away team'}
-              className="display w-full border-b-2 border-foreground bg-transparent py-1 text-3xl outline-none placeholder:opacity-30 focus:border-primary"
-              {...bind(side, side === 'home' ? home : away, side === 'home' ? setHome : setAway, (v) =>
-                onPatch(side === 'home' ? { home_team: v } : { away_team: v }),
-              )}
+              className="display w-full border-b-2 border-foreground bg-transparent py-1 text-3xl outline-none placeholder:opacity-30 focus:border-primary read-only:border-dashed read-only:opacity-80"
+              {...bind(side, side === 'home' ? home : away, side === 'home' ? setHome : setAway, (v) => {
+                if (!linked) void onPatch(side === 'home' ? { home_team: v } : { away_team: v })
+              })}
             />
             <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0} onClick={() => onPatch({ [key]: score - 1 })}>
+              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || sb.official} onClick={() => onPatch({ [key]: score - 1 })}>
                 <Minus className="size-4" aria-hidden />
               </Btn>
               <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
                 {score}
               </span>
-              <Btn variant="solid" aria-label={`Increase ${side} score`} onClick={() => onPatch({ [key]: score + 1 })}>
+              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={sb.official} onClick={() => onPatch({ [key]: score + 1 })}>
                 <Plus className="size-4" aria-hidden />
               </Btn>
             </div>
@@ -587,7 +661,7 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
         ))}
       </div>
       <Toggle label="Show on stream" checked={sb.visible} onChange={(v) => onPatch({ scoreboard_visible: v })} />
-      <Btn variant="ghost" onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
+      <Btn variant="ghost" disabled={sb.official} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
         Reset score
       </Btn>
     </section>

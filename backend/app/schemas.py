@@ -290,6 +290,8 @@ class ChannelCreate(BaseModel):
     home_team: str = Field(default="", max_length=40)
     away_team: str = Field(default="", max_length=40)
     record: bool = True
+    # Optional fixture this stream shows (see ChannelUpdate.match_id).
+    match_id: Optional[int] = None
 
 
 class ChannelUpdate(BaseModel):
@@ -303,6 +305,9 @@ class ChannelUpdate(BaseModel):
     clock_label: Optional[str] = Field(default=None, max_length=20)
     scoreboard_visible: Optional[bool] = None
     record: Optional[bool] = None
+    # Link the stream to a fixture (organizer of its tournament, its assigned scorer, or an admin);
+    # null unlinks. While linked, the overlay shows the fixture's teams and, once confirmed, its result.
+    match_id: Optional[int] = None
 
 
 class Scoreboard(BaseModel):
@@ -312,6 +317,23 @@ class Scoreboard(BaseModel):
     home_score: int
     away_score: int
     clock: str
+    # True when the score is the linked fixture's confirmed result rather than typed in the studio.
+    official: bool = False
+
+
+class MatchLink(BaseModel):
+    """The fixture a stream is linked to (also offered as a choice in the studio)."""
+
+    id: int
+    tournament_id: int
+    tournament_name: str
+    round_name: str
+    home_team: str
+    away_team: str
+    status: MatchStatus
+    scheduled_at: Optional[str]
+    home_score: Optional[int]
+    away_score: Optional[int]
 
 
 class LiveOut(BaseModel):
@@ -344,6 +366,7 @@ class ChannelOut(BaseModel):
     created_at: datetime
     last_live_at: Optional[datetime]
     scoreboard: Scoreboard
+    match: Optional[MatchLink] = None
     playback: PlaybackUrls
     status: LiveOut
 

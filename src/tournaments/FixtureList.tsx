@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { CalendarClock, MapPin, Settings2, UserRound, X } from 'lucide-react'
-import { matchesApi, usersApi, type Match, type User } from '@/lib/api'
+import { CalendarClock, MapPin, Radio, Settings2, UserRound, X } from 'lucide-react'
+import { api, matchesApi, usersApi, type Channel, type Match, type User } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } from '@/app/kit'
-import { Btn, ErrorBar, Field, inputCls } from '@/app/ui'
+import { Btn, ErrorBar, Field, inputCls, usePoll } from '@/app/ui'
 import { ResultForm } from './ResultForm'
 
 /** e.g. "GMT+6": the zone kick-offs are entered in (stored with this offset, shown to viewers in theirs). */
@@ -80,6 +81,7 @@ function MatchRow({
   onToggle,
   scorers,
   onChange,
+  streams,
 }: {
   m: Match
   knockout: boolean
@@ -88,7 +90,10 @@ function MatchRow({
   onToggle: () => void
   scorers: User[]
   onChange: () => void
+  streams: Channel[]
 }) {
+  const live = streams.find((c) => c.status.live)
+  const stream = live ?? streams[0]
   const done = m.status === 'completed'
   const homeWon = done && m.winner_team_id != null && m.winner_team_id === m.home_team?.id
   const awayWon = done && m.winner_team_id != null && m.winner_team_id === m.away_team?.id
@@ -124,6 +129,18 @@ function MatchRow({
         <span className="flex items-center gap-1.5 opacity-80">
           <UserRound className="size-3.5" aria-hidden /> {m.scorer?.name ?? 'No scorer'}
         </span>
+        {stream ? (
+          <Link
+            to={`/live/${stream.slug}`}
+            className={cn(
+              'flex items-center gap-1.5 px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-widest',
+              live ? 'bg-primary text-primary-foreground' : 'border border-foreground/40 hover:bg-foreground hover:text-background',
+            )}
+          >
+            {live ? <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden /> : <Radio className="size-3.5" aria-hidden />}
+            {live ? 'Watch live' : 'Stream'}
+          </Link>
+        ) : null}
         {manage ? (
           <button
             type="button"
@@ -161,6 +178,8 @@ function MatchRow({
   )
 }
 
+const NO_STREAMS: Channel[] = []
+
 /** Fixtures grouped by round. The organizer can schedule, assign scorers and enter results. */
 export function FixtureList({
   matches,
@@ -175,6 +194,20 @@ export function FixtureList({
 }) {
   const [open, setOpen] = useState<number | null>(null)
   const [scorers, setScorers] = useState<User[]>([])
+
+  // Streams linked to these fixtures; the live flag follows going on/off air.
+  const tid = matches[0]?.tournament_id
+  const { data: channels } = usePoll(
+    () => (tid ? api.listChannels({ tournamentId: tid }) : Promise.resolve([])),
+    60_000,
+    [tid],
+    ['channels'],
+  )
+  const streamsByMatch = useMemo(() => {
+    const map = new Map<number, Channel[]>()
+    for (const c of channels ?? []) if (c.match) map.set(c.match.id, [...(map.get(c.match.id) ?? []), c])
+    return map
+  }, [channels])
 
   useEffect(() => {
     if (manage) usersApi.list('scorer').then(setScorers, () => {})
@@ -213,6 +246,7 @@ export function FixtureList({
                       open={open === m.id}
                       onToggle={() => setOpen(open === m.id ? null : m.id)}
                       scorers={scorers}
+                      streams={streamsByMatch.get(m.id) ?? NO_STREAMS}
                       onChange={onChange}
                     />
                   ))}

@@ -97,6 +97,25 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   await expect(pending).toHaveCount(pendingBefore - 1, { timeout: 5000 })
   await spectator.close()
 
+  // Put a fixture on a stream: the overlay takes its teams, and the fixture links to the stream.
+  await page.goto('/live/new')
+  await page.getByLabel('Title').fill('Cup camera one')
+  await page.getByRole('button', { name: /create channel/i }).click()
+  await page.waitForURL(/\/studio\//)
+  const slug = new URL(page.url()).pathname.split('/').pop()!
+  const picker = page.getByLabel('Fixture on this stream')
+  await expect(picker.locator('option').nth(1)).toBeAttached()
+  const fixture = (await picker.locator('option').nth(1).textContent())!
+  await picker.selectOption({ index: 1 })
+  await expect(page.getByLabel('home team name')).toHaveValue(fixture.split(' vs ')[0])
+  await expect(page.getByLabel('home team name')).toHaveAttribute('readonly', '')
+  // No media server in this test run: answer the replay list instead of letting it 503.
+  await page.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
+  await page.goto(`/live/${slug}`)
+  await page.getByRole('link', { name: fixture.split(' · ')[0] }).click()
+  await expect(page).toHaveURL(/tab=fixtures/)
+  await expect(page.getByRole('link', { name: 'Stream', exact: true })).toHaveAttribute('href', `/live/${slug}`)
+
   await page.goto('/tournaments/new')
   await page.getByLabel('Name').fill('Freshers Futsal')
   await page.getByRole('button', { name: 'League' }).click()
