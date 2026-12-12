@@ -17,8 +17,8 @@ class RegisterIn(BaseModel):
     username: str = Field(min_length=3, max_length=30)
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
-    # Self sign-up can only pick these two; admin assigns organizer/scorer/admin.
-    role: Literal["viewer", "captain"] = "viewer"
+    # Public sign-up covers audience, players, and captains.
+    role: Literal["viewer", "player", "captain"] = "viewer"
 
 
 class LoginIn(BaseModel):

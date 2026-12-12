@@ -14,6 +14,14 @@ def test_register_login_and_me(client):
     assert r.json()["name"] == "Eve"
 
 
+def test_register_as_player(client):
+    r = client.post("/api/v1/auth/register",
+                    json={"name": "Player One", "username": "player.one",
+                          "email": "player@test.dev", "password": "secret1", "role": "player"})
+    assert r.status_code == 201
+    assert r.json()["user"]["role"] == "player"
+
+
 def test_duplicate_email_and_wrong_password(client):
     body = {"name": "Eve", "username": "eve.play", "email": "eve@test.dev", "password": "secret1"}
     assert client.post("/api/v1/auth/register", json=body).status_code == 201

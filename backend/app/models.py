@@ -18,6 +18,7 @@ class Role(str, enum.Enum):
     admin = "admin"
     organizer = "organizer"
     captain = "captain"
+    player = "player"
     scorer = "scorer"
     viewer = "viewer"
 

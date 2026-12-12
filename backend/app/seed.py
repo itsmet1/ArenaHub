@@ -68,11 +68,28 @@ def run(engine: Engine | None = None):
     organizer = user("Sports Club", "organizer@arenahub.dev", Role.organizer)
     scorer = user("Referee Hasan", "scorer@arenahub.dev", Role.scorer)
     user("Student Viewer", "viewer@arenahub.dev", Role.viewer)
+    democaptain = user("Demo Captain", "democaptain@arenahub.dev", Role.captain, "democaptain")
+    demoplayer = user("Demo Player", "demoplayer@arenahub.dev", Role.player, "demoplayer")
     captains = {slug: user(f"{name} Captain", f"{slug}@arenahub.dev", Role.captain)
                 for name, slug in DEPARTMENTS}
     gamers = {slug: user(f"{name} Captain", f"{slug}@arenahub.dev", Role.captain)
               for name, slug in [("Nova", "nova"), ("Hexa", "hexa"), ("Rift", "rift")]}
     db.flush()
+
+    # Demo reusable team owned by democaptain, with an accepted demo player.
+    db.add(Team(
+        tournament_id=None,
+        name="Demo Squad",
+        captain_id=democaptain.id,
+        status=TeamStatus.pending,
+        players=[Player(
+            user_id=demoplayer.id,
+            name=demoplayer.name,
+            jersey_number=10,
+            position="Midfielder",
+            member_status="accepted",
+        )],
+    ))
 
     # 1) League: Campus Cup (football) — in progress, some results in
     league = Tournament(
@@ -87,6 +104,14 @@ def run(engine: Engine | None = None):
     for i, (name, slug) in enumerate(DEPARTMENTS[:6]):
         t = Team(tournament=league, name=name, captain_id=captains[slug].id,
                  status=TeamStatus.approved, players=squad(9, i * 3))
+        if i == 0:
+            t.players.append(Player(
+                user_id=demoplayer.id,
+                name=demoplayer.name,
+                jersey_number=10,
+                position="Midfielder",
+                member_status="accepted",
+            ))
         db.add(t)
         league_teams.append(t)
     db.flush()

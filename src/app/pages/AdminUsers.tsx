@@ -46,7 +46,7 @@ function Users() {
               Users & <span className="text-primary">roles</span>
             </>
           }
-          meta={<span className="opacity-80">Sign-up only offers Viewer and Captain. Hand out Organizer and Scorer here.</span>}
+          meta={<span className="opacity-80">Sign-up offers Viewer, Player, and Captain. Hand out Organizer and Scorer here.</span>}
         />
         <Segmented<'' | Role>
           label="Filter by role"
