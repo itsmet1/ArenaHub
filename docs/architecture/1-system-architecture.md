@@ -1,0 +1,140 @@
+# 1. System architecture
+
+ArenaHub is a **three-tier web application** with a separate **media server** for live video:
+
+1. **Presentation tier:** a React single-page app in the browser.
+2. **Application tier:** a FastAPI (Python) REST + WebSocket API with all business rules and permissions.
+3. **Data tier:** a PostgreSQL database.
+4. **Media server:** MediaMTX receives, records and serves live video. It asks the API to authorise every
+   publish and play.
+
+## System diagram
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        B["Web browser<br/>React SPA<br/>(viewers, captains, organizers, scorers, admins)"]
+        ENC["Broadcasters<br/>OBS · phone apps (Larix) · browser studio"]
+    end
+
+    subgraph Server["ArenaHub server"]
+        RP["Web server / reverse proxy<br/>Vite (dev) · nginx (production)<br/>one HTTPS origin"]
+        subgraph API["FastAPI application (backend/app)"]
+            R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws"]
+            S["Services<br/>fixtures · standings · sessions · mailer<br/>notifications · rate limits · media client"]
+            RT["Realtime hub<br/>WebSocket topics"]
+            M["ORM models<br/>SQLAlchemy"]
+        end
+        DB[("PostgreSQL<br/>9 tables")]
+        MTX["MediaMTX media server<br/>RTMP · SRT · WebRTC · HLS · recordings"]
+        REC[("Recordings<br/>fMP4 files")]
+    end
+
+    subgraph External["External services"]
+        SMTP["Email server (SMTP)"]
+    end
+
+    B -- "HTTPS: pages, REST /api/v1" --> RP
+    B <-- "WebSocket /api/v1/ws<br/>live update signals" --> RP
+    B <-- "WebRTC / HLS video<br/>/media/*" --> RP
+    RP --> R
+    RP --> MTX
+    R --> S --> M --> DB
+    R --> RT
+    M -. "commit hooks" .-> RT
+    ENC -- "RTMP :1935 · SRT :8890<br/>WHIP (WebRTC)" --> MTX
+    MTX -- "auth hook: may this key publish?" --> R
+    S -- "status, recording settings<br/>(control API, localhost)" --> MTX
+    MTX --> REC
+    S -- "password reset emails<br/>(services/mailer.py)" --> SMTP
+```
+
+## Technology stack
+
+| Layer | Technology | Why |
+|---|---|---|
+| Frontend | React 19, TypeScript, Vite 8, Tailwind CSS 4, React Router 7 | typed components, fast builds, one design system |
+| API | FastAPI, Pydantic v2 | automatic validation and OpenAPI docs (`/docs`) |
+| Data access | SQLAlchemy 2 ORM, Alembic migrations | database-independent models; versioned schema changes |
+| Database | PostgreSQL 17 (SQLite for quick local setup) | relational data with strong integrity |
+| Auth | JWT access tokens (15 min) + rotating refresh cookie (httpOnly), bcrypt | short-lived tokens, stolen refresh tokens detected |
+| Realtime | WebSockets (in-process hub) | pages update without reloading |
+| Video | MediaMTX: RTMP/SRT/WHIP ingest, WebRTC (< 1 s) and HLS playback, fMP4 recordings | self-hosted streaming, no third-party platform |
+| Testing | pytest, Playwright, GitHub Actions CI | backend, browser end-to-end, every push |
+
+## Request flow: entering a result
+
+Shows how one action passes through the layers and reaches every open page without a reload.
+
+```mermaid
+sequenceDiagram
+    actor Scorer
+    participant UI as React app
+    participant API as FastAPI router (matches)
+    participant SV as Service (fixtures)
+    participant DB as PostgreSQL
+    participant HUB as Realtime hub
+    actor Viewer as Viewer's browser
+
+    Scorer->>UI: enters 2–1, presses Confirm result
+    UI->>API: POST /api/v1/matches/{id}/result (JWT)
+    API->>API: check role: organizer of tournament or assigned scorer
+    API->>SV: record_result(match, 2, 1)
+    SV->>DB: update match, move winner to next round,<br/>complete tournament if final
+    API->>DB: insert notifications for both captains
+    API->>DB: COMMIT
+    DB-->>HUB: after-commit hook: tournament:{id} changed
+    HUB-->>Viewer: {"topic": "tournament:7", "type": "changed"}
+    Viewer->>API: GET fixtures / table (normal REST, same permission checks)
+    API-->>UI: 200 updated match
+```
+
+## Request flow: going live
+
+```mermaid
+sequenceDiagram
+    actor Caster as Broadcaster (OBS / phone)
+    participant MTX as MediaMTX
+    participant API as FastAPI (media auth)
+    participant DB as PostgreSQL
+    actor Viewer
+
+    Caster->>MTX: publish rtmp://host/live/{slug}?key=…
+    MTX->>API: POST /api/v1/media/auth (action=publish, path, key)
+    API->>DB: find channel by slug, compare stream key
+    API-->>MTX: 200 allowed (or 401 refused)
+    MTX-->>Caster: stream accepted, recording starts
+    Viewer->>MTX: WebRTC (WHEP) or HLS via /media/*
+    MTX->>API: POST /api/v1/media/auth (action=read)
+    API-->>MTX: 200 (watching is public)
+    MTX-->>Viewer: video
+```
+
+## Deployment
+
+```mermaid
+flowchart TB
+    U["Users (browser / phone)"] -- "HTTPS 443" --> N["nginx<br/>TLS, static files (dist/),<br/>/api → :8000, /media → MediaMTX"]
+    E["Encoders"] -- "RTMP 1935 · SRT 8890" --> MX
+    U -- "WebRTC media UDP 8189" --> MX
+    N --> A["uvicorn + FastAPI :8000"]
+    N --> MX["MediaMTX<br/>:8889 WebRTC · :8888 HLS · :9996 replays<br/>(localhost only)"]
+    A --> P[("PostgreSQL :5432")]
+    MX -- "auth hook" --> A
+    MX --> T["TURN server (coturn)<br/>for strict NATs"]
+```
+
+Example configurations: [`deploy/nginx.conf.example`](../../deploy/nginx.conf.example),
+[`deploy/mediamtx.production.yml`](../../deploy/mediamtx.production.yml). In development the Vite dev
+server plays nginx's role (`vite.config.ts`).
+
+## Security design
+
+| Concern | Measure |
+|---|---|
+| Authentication | bcrypt password hashes; 15-minute JWT; refresh token in an httpOnly cookie, rotated on use; reuse of an old token ends the session |
+| Authorisation | role and ownership checked on the server for every request; WebSocket topics use the same rules |
+| Brute force | sign-in and password-reset rate limits per account and per client |
+| Secrets at rest | refresh/reset tokens stored as SHA-256 hashes; stream keys rotatable |
+| Streaming | every publish and play authorised by the API; control API bound to localhost |
+| Transport | HTTPS in production; media served under the same origin (no mixed content) |

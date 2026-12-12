@@ -1,0 +1,257 @@
+# 3. Database schema and relationships
+
+- **DBMS:** PostgreSQL 17 (development can also use SQLite; the same migrations build both).
+- **Access layer:** SQLAlchemy 2 ORM models in `backend/app/models.py`.
+- **Schema changes:** only through Alembic migrations in `backend/alembic/versions/`. The API refuses to
+  start if the database is not at the latest migration.
+- **Exact DDL:** [schema.sql](schema.sql), generated from the migrations.
+
+Every table has a surrogate primary key `id` (auto-increment integer). Timestamps are stored with time
+zone (`timestamptz`, UTC).
+
+## Tables
+
+### users
+Everyone who signs in. The role decides what they may do.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| name | varchar(100) | no | | display name |
+| username | varchar(30) | no | unique | used to invite players |
+| email | varchar(255) | no | unique | sign-in |
+| password_hash | varchar(255) | no | | bcrypt; the password itself is never stored |
+| role | enum `role` | no | default `viewer` | admin, organizer, captain, player, scorer, viewer |
+| is_active | boolean | no | default true | admins can disable an account |
+| created_at | timestamptz | no | now | |
+
+### tournaments
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| name | varchar(150) | no | | |
+| sport | varchar(50) | no | | football, cricket, valorant, … |
+| category | varchar(20) | no | default `sports` | sports or esports |
+| format | enum `tournamentformat` | no | | knockout or league |
+| status | enum `tournamentstatus` | no | default `draft` | see lifecycle below |
+| start_date, end_date | varchar(20) | yes | | ISO date |
+| venue | varchar(150) | yes | | |
+| max_teams | integer | no | default 8 | |
+| min_squad, max_squad | integer | no | default 1, 20 | squad size limits |
+| rules | text | yes | | |
+| points_win, points_draw, points_loss | integer | no | default 3, 1, 0 | league table points |
+| organizer_id | integer | no | FK → users.id | owner |
+| champion_team_id | integer | yes | FK → teams.id | set when a knockout final is decided |
+| created_at | timestamptz | no | now | |
+
+### teams
+Holds both **reusable teams** (`tournament_id` NULL, built once by a captain) and **registrations**
+(a copy of a reusable team entered into one tournament).
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| tournament_id | integer | yes | FK → tournaments.id | NULL = reusable team |
+| source_team_id | integer | yes | FK → teams.id | registration: the reusable team it came from |
+| name | varchar(100) | no | | |
+| captain_id | integer | no | FK → users.id | |
+| status | enum `teamstatus` | no | default `pending` | organizer's review decision |
+| review_note | text | yes | | message to the captain |
+| created_at | timestamptz | no | now | |
+
+### players
+Squad members of a team.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| team_id | integer | no | FK → teams.id | |
+| user_id | integer | yes | FK → users.id | linked account; NULL = name-only member |
+| name | varchar(100) | no | | |
+| jersey_number | integer | yes | | |
+| position | varchar(50) | yes | | |
+| member_status | varchar(20) | no | default `accepted` | pending, accepted, declined (invitation answer) |
+
+### matches
+Fixtures for both formats. In knockouts the bracket is a linked list via `next_match_id`.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| tournament_id | integer | no | FK → tournaments.id | |
+| round | integer | no | | 1 = first round / matchday 1 |
+| round_name | varchar(50) | no | | "Quarter-finals", "Matchday 3", … |
+| position | integer | no | | order within the round |
+| home_team_id, away_team_id | integer | yes | FK → teams.id | NULL = not decided yet (TBD) |
+| home_score, away_score | integer | yes | | NULL until played |
+| winner_team_id | integer | yes | FK → teams.id | knockout winner (incl. penalties) |
+| status | enum `matchstatus` | no | default `scheduled` | scheduled or completed |
+| is_bye | boolean | no | default false | team advances without playing |
+| scheduled_at | varchar(30) | yes | | ISO 8601 with UTC offset, e.g. `2026-12-16T15:00+06:00` |
+| venue | varchar(150) | yes | | |
+| scorer_id | integer | yes | FK → users.id | the assigned scorer |
+| next_match_id | integer | yes | FK → matches.id | knockout: where the winner goes |
+| next_slot | varchar(4) | yes | | `home` or `away` in the next match |
+
+### notifications
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| user_id | integer | no | FK → users.id, indexed | recipient |
+| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, result_available |
+| message | text | no | | |
+| link | varchar(200) | yes | | page to open |
+| is_read | boolean | no | default false | |
+| created_at | timestamptz | no | now | |
+
+### channels
+A live-video channel. One channel = one ingest path `live/<slug>` on the media server.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| slug | varchar(64) | no | unique | public address `/live/<slug>` |
+| title | varchar(120) | no | | |
+| sport | varchar(20) | no | default `football` | |
+| description | text | no | default "" | |
+| home_team, away_team | varchar(40) | no | default "" | scoreboard overlay (typed in the studio) |
+| home_score, away_score | integer | no | default 0 | overlay |
+| clock_label | varchar(20) | no | default "" | overlay, e.g. "63'" or "HT" |
+| scoreboard_visible | boolean | no | default true | |
+| stream_key | varchar(64) | no | random | secret the encoder publishes with; rotatable |
+| owner_id | integer | no | FK → users.id, indexed | |
+| match_id | integer | yes | FK → matches.id, indexed, **ON DELETE SET NULL** | the match being shown |
+| record | boolean | no | default true | keep recordings for replays |
+| created_at, updated_at | timestamptz | no | now | |
+| last_live_at | timestamptz | yes | | |
+
+### refresh_tokens
+One row per issued refresh token (keeps users signed in; access tokens last 15 minutes).
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| user_id | integer | no | FK → users.id, indexed | |
+| token_hash | varchar(64) | no | unique | SHA-256 of the token; the token itself is never stored |
+| family_id | varchar(32) | no | indexed | all tokens of one sign-in |
+| created_at, expires_at | timestamptz | no | | 14-day lifetime |
+| rotated_at | timestamptz | yes | | replaced by a newer token |
+| revoked_at | timestamptz | yes | | session ended (logout, password reset, replay detected) |
+
+### password_reset_tokens
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| user_id | integer | no | FK → users.id, indexed | |
+| token_hash | varchar(64) | no | unique | SHA-256 |
+| created_at, expires_at | timestamptz | no | | 30-minute lifetime |
+| used_at | timestamptz | yes | | one use only |
+
+## Relationships
+
+| # | From (child) | To (parent) | Cardinality | Meaning | On delete of parent |
+|---|---|---|---|---|---|
+| 1 | tournaments.organizer_id | users | many → 1 | a user organizes many tournaments | blocked (accounts are disabled, not deleted) |
+| 2 | tournaments.champion_team_id | teams | 0..1 → 1 | the winning team | blocked |
+| 3 | teams.tournament_id | tournaments | many → 0..1 | registrations of a tournament | app deletes them with the tournament (drafts only) |
+| 4 | teams.source_team_id | teams | many → 0..1 | registration copied from a reusable team | app sets NULL |
+| 5 | teams.captain_id | users | many → 1 | a captain leads many teams | blocked |
+| 6 | players.team_id | teams | many → 1 | squad of a team | app deletes players with the team |
+| 7 | players.user_id | users | many → 0..1 | squad member's account | blocked |
+| 8 | matches.tournament_id | tournaments | many → 1 | fixtures of a tournament | app deletes them with the tournament |
+| 9 | matches.home_team_id / away_team_id / winner_team_id | teams | many → 0..1 | who plays / who won | blocked |
+| 10 | matches.scorer_id | users | many → 0..1 | assigned scorer | blocked |
+| 11 | matches.next_match_id | matches | many → 0..1 | knockout bracket (2 matches feed 1) | app clears before resetting fixtures |
+| 12 | notifications.user_id | users | many → 1 | inbox | blocked |
+| 13 | channels.owner_id | users | many → 1 | channel owner | blocked |
+| 14 | channels.match_id | matches | many → 0..1 | match shown on the stream | **database sets NULL** |
+| 15 | refresh_tokens.user_id | users | many → 1 | sign-in sessions | blocked |
+| 16 | password_reset_tokens.user_id | users | many → 1 | reset links | blocked |
+
+"Blocked" = the foreign key has no ON DELETE rule, so the database refuses to delete a parent that is
+still referenced. The application never deletes users (it disables them), which keeps history intact.
+
+**Many-to-many relationships** are resolved through tables: users ↔ teams through `players` (a user can
+play in many teams, a team has many users) and teams ↔ tournaments through registration rows in `teams`.
+
+## Enumerations
+
+| Type | Values |
+|---|---|
+| role | admin, organizer, captain, player, scorer, viewer |
+| tournamentformat | knockout, league |
+| tournamentstatus | draft, registration_open, registration_closed, in_progress, completed |
+| teamstatus | pending, approved, rejected, changes_requested |
+| matchstatus | scheduled, completed |
+
+### Tournament lifecycle
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> registration_open: organizer opens registration
+    registration_open --> registration_closed: organizer closes
+    registration_closed --> registration_open: reopen
+    registration_closed --> in_progress: fixtures generated
+    in_progress --> registration_closed: fixtures reset (no results yet)
+    in_progress --> completed: final played / all matches done
+    completed --> [*]
+```
+
+### Team registration review
+```mermaid
+stateDiagram-v2
+    [*] --> pending: captain registers
+    pending --> approved: organizer approves
+    pending --> rejected: organizer rejects
+    pending --> changes_requested: organizer asks for changes
+    changes_requested --> pending: captain edits and resubmits
+```
+
+<a id="roles"></a>
+### Roles and what they may change
+
+| Action | Admin | Organizer | Captain | Player | Scorer | Viewer |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Create a tournament | ✓ | ✓ | | | | |
+| Review teams, generate fixtures, assign scorers | ✓ | own | | | | |
+| Create teams, invite players, register | ✓ | | ✓ | | | |
+| Accept / decline a team invitation | | | | ✓ | | ✓ (becomes player) |
+| Enter or correct a result | ✓ | own | | | assigned only | |
+| Create and run a stream channel | ✓ | ✓ | | | ✓ | |
+| Change roles, disable accounts | ✓ | | | | | |
+
+All checks run on the server (`backend/app/security.py` and the routers).
+
+## Indexes and constraints
+
+| Table | Index / constraint | Purpose |
+|---|---|---|
+| users | unique `email`, unique `username` | sign-in; invitations by username |
+| channels | unique `slug`; index `owner_id`, `match_id` | public URL; "my channels"; streams of a tournament |
+| notifications | index `user_id` | inbox and unread count |
+| refresh_tokens | unique `token_hash`; index `user_id`, `family_id` | token lookup; revoke a whole session |
+| password_reset_tokens | unique `token_hash`; index `user_id` | |
+
+Rules enforced by the application (not expressible as simple constraints): squad size between
+`min_squad` and `max_squad`; fixtures need at least 2 approved teams and only approved teams get them;
+a result can be entered only when both teams are known; a drawn knockout match must name the winner
+(penalties); a knockout result can't change once the next-round match is played; kick-off times must
+include a UTC offset.
+
+## Normalisation
+
+The schema is in third normal form: every non-key column depends only on its table's key. Derived data
+is not stored: the league table (points, goal difference, top teams) is computed from `matches` when
+requested (`backend/app/services/standings.py`). The one deliberate copy is a **registration** in
+`teams`: it freezes the squad entered into a tournament, so later edits to the reusable team don't change
+past tournaments.
+
+## Migration history
+
+| Revision | What it did |
+|---|---|
+| 0001_baseline | users, tournaments, teams, players, matches, notifications, channels |
+| 0002_usernames_teams | usernames; reusable teams (`source_team_id`, nullable `tournament_id`); player accounts and invitations |
+| 0003_player_role | the `player` role |
+| 0004_auth_tokens | refresh_tokens, password_reset_tokens |
+| 0005_channel_match | channels.match_id (stream linked to a match) |

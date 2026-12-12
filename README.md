@@ -13,7 +13,7 @@ CSE 3422 Software Engineering Laboratory project, United International Universit
 | `media/` | MediaMTX media server config (the binary is downloaded separately) |
 | `e2e/` | Playwright browser tests |
 | `deploy/` | Example production configs (nginx with HTTPS, MediaMTX with TURN) |
-| `docs/` | [Implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design diagrams](docs/DESIGN.md) |
+| `docs/` | [Database and architecture](docs/architecture/README.md) (ERD, schema, system diagram, repository structure), [implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design notes](docs/DESIGN.md) |
 
 ## Run it locally
 
