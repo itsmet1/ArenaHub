@@ -28,10 +28,24 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-# media server
-/media/recordings
-/media/mediamtx
-
 # Local VS Code settings
 .vscode/
-/media/mediamtx.exe
+
+# MediaMTX binaries (macOS/Linux, Windows), runtime files and generated recordings
+/media/mediamtx
+/media/*.exe
+/media/*.dll
+/media/recordings/
+/media/**/*.mp4
+/media/**/*.mkv
+/media/**/*.mov
+/media/**/*.avi
+/media/**/*.webm
+/media/**/*.m3u8
+/media/**/*.ts
+/media/**/*.jpg
+/media/**/*.jpeg
+/media/**/*.png
+/media/**/*.gif
+/media/**/*.bmp
+/media/**/*.webp

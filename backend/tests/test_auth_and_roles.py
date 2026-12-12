@@ -3,7 +3,7 @@ from conftest import create_tournament, players
 
 def test_register_login_and_me(client):
     r = client.post("/api/v1/auth/register",
-                    json={"name": "Eve", "email": "Eve@Test.dev", "password": "secret1", "role": "captain"})
+                    json={"name": "Eve", "username": "eve.play", "email": "Eve@Test.dev", "password": "secret1", "role": "captain"})
     assert r.status_code == 201
     assert r.json()["user"]["role"] == "captain"
     assert r.json()["user"]["email"] == "eve@test.dev"
@@ -14,10 +14,20 @@ def test_register_login_and_me(client):
     assert r.json()["name"] == "Eve"
 
 
+def test_register_as_player(client):
+    r = client.post("/api/v1/auth/register",
+                    json={"name": "Player One", "username": "player.one",
+                          "email": "player@test.dev", "password": "secret1", "role": "player"})
+    assert r.status_code == 201
+    assert r.json()["user"]["role"] == "player"
+
+
 def test_duplicate_email_and_wrong_password(client):
-    body = {"name": "Eve", "email": "eve@test.dev", "password": "secret1"}
+    body = {"name": "Eve", "username": "eve.play", "email": "eve@test.dev", "password": "secret1"}
     assert client.post("/api/v1/auth/register", json=body).status_code == 201
     assert client.post("/api/v1/auth/register", json=body).status_code == 409
+    duplicate_username = {**body, "email": "other@test.dev", "username": "EVE.PLAY"}
+    assert client.post("/api/v1/auth/register", json=duplicate_username).status_code == 409
     r = client.post("/api/v1/auth/login", json={"email": "eve@test.dev", "password": "nope123"})
     assert r.status_code == 401
 
@@ -32,6 +42,13 @@ def test_cannot_self_register_as_organizer_or_admin(client):
 def test_bad_token_rejected(client):
     assert client.get("/api/v1/auth/me").status_code == 401
     assert client.get("/api/v1/auth/me", headers={"Authorization": "Bearer junk"}).status_code == 401
+
+
+def test_captain_can_lookup_account_by_username(client, users):
+    r = client.get("/api/v1/users/lookup?username=cap", headers=users["cap1"])
+    assert r.status_code == 200
+    assert len(r.json()) == 8
+    assert r.json()[0]["username"] == "cap1"
 
 
 def test_only_organizers_create_tournaments(client, users):

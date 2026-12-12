@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { AuthShell, safeNext } from './AuthShell'
 import { ErrorBar, Field, Segmented, inputCls } from '../ui'
 
-type SignupRole = 'viewer' | 'captain'
+type SignupRole = 'viewer' | 'player' | 'captain'
 
 export function Register() {
   const { register } = useAuth()
@@ -13,6 +13,7 @@ export function Register() {
   const [params] = useSearchParams()
   const next = safeNext(params.get('next'))
   const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<SignupRole>('viewer')
@@ -24,7 +25,7 @@ export function Register() {
     setBusy(true)
     setError(null)
     try {
-      await register({ name: name.trim(), email: email.trim(), password, role })
+      await register({ name: name.trim(), username: username.trim(), email: email.trim(), password, role })
       nav(next, { replace: true })
     } catch (err) {
       setError((err as Error).message)
@@ -40,7 +41,7 @@ export function Register() {
           Join the <span className="text-primary">arena</span>
         </>
       }
-      kicker="Watch and follow matches, or register your team as its captain. Organizer and scorer accounts are given out by an admin."
+      kicker="Watch and follow matches, join a team as a player, or register a team as its captain. Organizer and scorer accounts are given out by an admin."
     >
       <form onSubmit={submit} className="flex flex-col gap-6">
         <Field label="Name">
@@ -52,6 +53,19 @@ export function Register() {
             maxLength={100}
             value={name}
             onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Field label="Username" hint="Unique. Team captains use this to add you.">
+          <input
+            className={inputCls}
+            autoComplete="username"
+            required
+            minLength={3}
+            maxLength={30}
+            pattern="[A-Za-z0-9_.-]+"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="rahim.m"
           />
         </Field>
         <Field label="Email">
@@ -84,6 +98,7 @@ export function Register() {
             onChange={setRole}
             options={[
               { value: 'viewer', label: 'Watch & follow' },
+              { value: 'player', label: 'Join a team' },
               { value: 'captain', label: 'Captain a team' },
             ]}
           />

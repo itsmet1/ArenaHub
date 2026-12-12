@@ -46,7 +46,8 @@ def client():
 
 def make_user(email: str, role: Role, name: str | None = None) -> None:
     db = TestSession()
-    db.add(User(name=name or email.split("@")[0], email=email,
+    username = (name or email.split("@")[0]).lower().replace(" ", "_")
+    db.add(User(name=name or email.split("@")[0], username=username, email=email,
                 password_hash=hash_password("secret1"), role=role))
     db.commit()
     db.close()

@@ -18,6 +18,7 @@ class Role(str, enum.Enum):
     admin = "admin"
     organizer = "organizer"
     captain = "captain"
+    player = "player"
     scorer = "scorer"
     viewer = "viewer"
 
@@ -52,6 +53,7 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    username: Mapped[str] = mapped_column(String(30), unique=True, index=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(Enum(Role), default=Role.viewer)
@@ -101,14 +103,15 @@ class Team(Base):
     __tablename__ = "teams"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    tournament_id: Mapped[int] = mapped_column(ForeignKey("tournaments.id"))
+    tournament_id: Mapped[int | None] = mapped_column(ForeignKey("tournaments.id"), nullable=True)
+    source_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
     name: Mapped[str] = mapped_column(String(100))
     captain_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     status: Mapped[TeamStatus] = mapped_column(Enum(TeamStatus), default=TeamStatus.pending)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    tournament: Mapped[Tournament] = relationship(
+    tournament: Mapped[Tournament | None] = relationship(
         back_populates="teams", foreign_keys=[tournament_id]
     )
     captain: Mapped[User] = relationship()
@@ -122,11 +125,18 @@ class Player(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     team_id: Mapped[int] = mapped_column(ForeignKey("teams.id"))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     name: Mapped[str] = mapped_column(String(100))
     jersey_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     position: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    member_status: Mapped[str] = mapped_column(String(20), default="accepted")
 
     team: Mapped[Team] = relationship(back_populates="players")
+    user: Mapped[User | None] = relationship()
+
+    @property
+    def username(self) -> str | None:
+        return self.user.username if self.user else None
 
 
 class Match(Base):
