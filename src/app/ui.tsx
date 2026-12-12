@@ -1,42 +1,160 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
-import { Check, Copy, Eye, EyeOff, Users } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Bell, Check, Copy, Eye, EyeOff, LogOut, Menu, Users, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { Sport } from '@/lib/api'
+import { ROLE_LABEL, can, canBroadcast, notificationsApi, type Sport, type User } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 
 /* ---------------------------------------------------------------- app chrome */
 
+function navLinks(user: User | null) {
+  return [
+    { to: '/tournaments', label: 'Tournaments', show: true },
+    { to: '/live', label: 'Watch', show: true },
+    { to: '/my-teams', label: 'My teams', show: can.captain(user) },
+    { to: '/scorer', label: 'My matches', show: can.score(user) },
+    { to: '/admin/users', label: 'Users', show: can.admin(user) },
+  ].filter((l) => l.show)
+}
+
+/** Fired after notifications are marked read so the bell updates immediately. */
+export const NOTIFICATIONS_CHANGED = 'arenahub:notifications'
+
+/** Unread notifications; refreshed on navigation and every 20 s while signed in. */
+function NotificationBell() {
+  const { pathname } = useLocation()
+  const [count, setCount] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const load = () => notificationsApi.unreadCount().then((c) => alive && setCount(c), () => {})
+    load()
+    const t = setInterval(() => !document.hidden && load(), 20000)
+    window.addEventListener(NOTIFICATIONS_CHANGED, load)
+    return () => {
+      alive = false
+      clearInterval(t)
+      window.removeEventListener(NOTIFICATIONS_CHANGED, load)
+    }
+  }, [pathname])
+  return (
+    <Link
+      to="/notifications"
+      aria-label={count ? `Notifications, ${count} unread` : 'Notifications'}
+      className="relative flex size-8 items-center justify-center border border-background/30 transition-colors hover:bg-background hover:text-foreground"
+    >
+      <Bell className="size-4" aria-hidden />
+      {count ? (
+        <span className="absolute -right-2 -top-2 min-w-5 bg-primary px-1 text-center font-mono text-[10px] font-bold leading-5 text-primary-foreground">
+          {count > 99 ? '99+' : count}
+        </span>
+      ) : null}
+    </Link>
+  )
+}
+
 export function AppNav() {
+  const { user, loading, logout } = useAuth()
+  const { pathname, search } = useLocation()
+  const [open, setOpen] = useState(false)
+  useEffect(() => setOpen(false), [pathname])
+  const next = encodeURIComponent(pathname + search)
+  const links = navLinks(user)
   const link = ({ isActive }: { isActive: boolean }) =>
     cn('transition-colors hover:text-primary', isActive && 'text-primary')
   return (
     <header className="fixed inset-x-0 top-0 z-50 bg-foreground text-background">
-      <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between px-4 md:px-8" aria-label="Main">
-        <Link to="/" className="flex items-center gap-2 font-mono text-sm font-bold tracking-widest">
+      <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-4 px-4 md:px-8" aria-label="Main">
+        <Link to="/" className="flex shrink-0 items-center gap-2 font-mono text-sm font-bold tracking-widest">
           <span className="inline-block size-3 rotate-45 bg-primary" aria-hidden />
           ARENAHUB
         </Link>
-        <ul className="flex items-center gap-6 font-mono text-xs uppercase tracking-widest">
-          <li>
-            <NavLink to="/live" end className={link}>
-              Watch
-            </NavLink>
-          </li>
-          <li className="hidden sm:block">
-            <Link to="/#stream" className="transition-colors hover:text-primary">
-              How it works
-            </Link>
-          </li>
+        <ul className="hidden items-center gap-6 font-mono text-xs uppercase tracking-widest lg:flex">
+          {links.map((l) => (
+            <li key={l.to}>
+              <NavLink to={l.to} end={l.to === '/live'} className={link}>
+                {l.label}
+              </NavLink>
+            </li>
+          ))}
         </ul>
-        <Link
-          to="/live/new"
-          className="flex items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12"
-        >
-          <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
-          Go live
-        </Link>
+        <div className="flex items-center gap-3">
+          {loading ? null : user ? (
+            <>
+              <NotificationBell />
+              <span className="hidden flex-col items-end leading-tight xl:flex">
+                <span className="text-sm font-semibold">{user.name}</span>
+                <span className="font-mono text-[10px] uppercase tracking-widest text-primary">{ROLE_LABEL[user.role]}</span>
+              </span>
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="Log out"
+                className="hidden items-center gap-2 border border-background/30 px-2.5 py-1.5 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-background hover:text-foreground sm:flex"
+              >
+                <LogOut className="size-3.5" aria-hidden /> <span className="hidden md:inline">Log out</span>
+              </button>
+            </>
+          ) : (
+            <Link
+              to={`/login?next=${next}`}
+              className="hidden font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary sm:block"
+            >
+              Log in
+            </Link>
+          )}
+          {!user || canBroadcast(user) ? (
+            <Link
+              to="/live/new"
+              className="hidden items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12 sm:flex"
+            >
+              <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
+              Go live
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            aria-controls="app-menu"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            className="flex size-8 items-center justify-center border border-background/30 lg:hidden"
+          >
+            {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
+          </button>
+        </div>
       </nav>
       <div className="h-0.5 bg-primary" aria-hidden />
+      {open ? (
+        <div id="app-menu" className="border-b-2 border-primary bg-foreground lg:hidden">
+          <ul className="mx-auto flex max-w-[1600px] flex-col px-4 py-2 font-mono text-sm uppercase tracking-widest md:px-8">
+            {links.map((l) => (
+              <li key={l.to}>
+                <NavLink to={l.to} end={l.to === '/live'} className={({ isActive }) => cn('block py-3', isActive && 'text-primary')}>
+                  {l.label}
+                </NavLink>
+              </li>
+            ))}
+            {!user || canBroadcast(user) ? (
+              <li>
+                <Link to="/live/new" className="block py-3 text-primary">
+                  Go live
+                </Link>
+              </li>
+            ) : null}
+            <li className="border-t border-background/20">
+              {user ? (
+                <button type="button" onClick={logout} className="w-full py-3 text-left uppercase">
+                  Log out · {user.name}
+                </button>
+              ) : (
+                <Link to={`/login?next=${next}`} className="block py-3">
+                  Log in
+                </Link>
+              )}
+            </li>
+          </ul>
+        </div>
+      ) : null}
     </header>
   )
 }
@@ -147,23 +265,57 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   )
 }
 
+/**
+ * Copy text to the clipboard. The async Clipboard API only exists on secure pages (https / localhost),
+ * so on plain http (e.g. a phone opening http://192.168.x.x:3000) fall back to a hidden textarea.
+ */
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    /* fall through to the legacy path */
+  }
+  const ta = document.createElement('textarea')
+  ta.value = value
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  ta.setSelectionRange(0, value.length)
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  ta.remove()
+  return ok
+}
+
 export function CopyField({ label, value, secret = false }: { label: string; value: string; secret?: boolean }) {
   const [shown, setShown] = useState(!secret)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1400)
-    } catch {
-      /* clipboard blocked */
-    }
+    const ok = await copyText(value)
+    // If even the fallback is blocked, reveal the value so it can be long-pressed and copied by hand.
+    if (!ok) setShown(true)
+    setCopied(ok ? 'yes' : 'failed')
+    setTimeout(() => setCopied(null), ok ? 1400 : 4000)
   }
   return (
     <div className="flex flex-col gap-2">
       <span className="font-mono text-xs uppercase tracking-widest opacity-70">{label}</span>
       <div className="flex border-2 border-foreground">
-        <code className="min-w-0 flex-1 truncate px-3 py-2.5 font-mono text-sm">
+        <code
+          className={cn(
+            'min-w-0 flex-1 select-all px-3 py-2.5 font-mono text-sm',
+            copied === 'failed' ? 'break-all' : 'truncate',
+          )}
+        >
           {shown ? value : '•'.repeat(Math.min(28, value.length))}
         </code>
         {secret ? (
@@ -182,12 +334,17 @@ export function CopyField({ label, value, secret = false }: { label: string; val
           aria-label={`Copy ${label}`}
           className={cn(
             'border-l-2 border-foreground px-3 transition-colors hover:bg-foreground hover:text-background',
-            copied && 'bg-primary text-primary-foreground',
+            copied === 'yes' && 'bg-primary text-primary-foreground',
           )}
         >
-          {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+          {copied === 'yes' ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
         </button>
       </div>
+      {copied === 'failed' ? (
+        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary">
+          Couldn't copy automatically: long-press the text to select and copy it.
+        </span>
+      ) : null}
     </div>
   )
 }

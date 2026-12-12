@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .config import get_settings
+from ..config import get_settings
 
 log = logging.getLogger("arenahub.media")
 
@@ -135,6 +135,10 @@ class MediaClient:
         except httpx.HTTPError:
             return None
         if r.status_code == 404:
+            return []
+        # A channel that has never been recorded has no folder yet: MediaMTX answers 400
+        # "lstat …: no such file or directory". That means "no replays", not "server down".
+        if r.status_code == 400 and "no such file" in r.text:
             return []
         if r.status_code != 200:
             return None

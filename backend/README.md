@@ -1,11 +1,16 @@
-# ArenaHub backend + live video streaming
+# ArenaHub backend
+
+FastAPI app for the whole platform: accounts and roles, tournaments, team registration and review,
+fixtures (knockout brackets and round-robin leagues), results, standings, notifications, and live video
+streaming. All endpoints are under **`/api/v1`**. Design diagrams (ER, use cases, state machines) are in
+[`docs/DESIGN.md`](../docs/DESIGN.md).
 
 Three processes run in development:
 
 | Process | Port(s) | What it does |
 |---|---|---|
 | **Vite** (frontend) | 3000 | React app; proxies `/api` → 8000 |
-| **FastAPI** (this folder) | 8000 | Channels, stream keys, scoreboard, auth hook for the media server |
+| **FastAPI** (this folder) | 8000 | Tournaments, teams, fixtures, results, users, notifications; streaming channels and the media server's auth hook |
 | **MediaMTX** (`media/`) | 1935 RTMP · 8890 SRT · 8889 WebRTC · 8888 HLS · 9996 replays · 9997 control API (localhost) | Receives, records and serves the video |
 
 ```
@@ -19,17 +24,58 @@ Three processes run in development:
 
 ## 1. Run the API
 
+Needs **Python 3.10+** (3.13 tested). On macOS: `brew install python@3.13`.
+
 ```bash
 cd backend
-python3 -m venv .venv
+python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --reload --port 8000
+
+# Create the database — pick ONE:
+.venv/bin/python -m app.seed                          # demo data (DESTRUCTIVE: wipes ArenaHub tables, rebuilds via migrations)
+.venv/bin/python -m alembic -c alembic.ini upgrade head   # empty schema, keeps nothing to wipe
+
+.venv/bin/uvicorn app.main:app --reload --port 8000     # or: pnpm dev:api from the repo root
 ```
+
+On Windows use `.venv\Scripts\python` instead of `.venv/bin/python`.
+
+The API refuses to start unless the database is at the latest migration. If it says
+**"Database Alembic revision mismatch"**, run one of the two commands above (see *Database migrations*).
 
 Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 
+### Demo accounts (after `app.seed`; password `arena123` for all)
+
+| Role | Email |
+|---|---|
+| Admin | admin@arenahub.dev |
+| Organizer | organizer@arenahub.dev |
+| Scorer | scorer@arenahub.dev |
+| Viewer | viewer@arenahub.dev |
+| Team Captain | cs@arenahub.dev (also mech, eee, civil, arts, business, law, medicine, nova, hexa, rift) |
+
+Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
+part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval).
+
+### Roles
+
+Each user has one role. Sign-up offers only **Viewer** or **Team Captain**; an admin hands out Organizer and
+Scorer from the users API. Every check runs on the server (`app/security.py`, `app/routers/`).
+
+| Action | Admin | Organizer | Captain | Scorer | Viewer |
+|---|:-:|:-:|:-:|:-:|:-:|
+| View tournaments, fixtures, bracket, table | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Create a tournament | ✓ | ✓ | | | |
+| Open/close registration, review teams, generate fixtures, assign scorers | ✓ | own | | | |
+| Register a team + squad; edit it while pending | ✓ | | own | | |
+| Enter or correct a result | ✓ | own | | assigned only | |
+| Change roles, disable accounts | ✓ | | | | |
+
 SQLite (`backend/arenahub.db`) is used by default. Point at PostgreSQL with
-`ARENAHUB_DATABASE_URL=postgresql+psycopg://user:pass@localhost/arenahub` (and `pip install psycopg[binary]`).
+`ARENAHUB_DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub`
+(install dependencies with `pip install -r requirements.txt`). Copy `backend/.env.example` to
+`backend/.env` and replace `YOUR_PASSWORD` locally. Never commit a real password.
 
 ## 2. Run the media server
 
@@ -50,7 +96,9 @@ pushes the per-channel recording settings back within ~10 s.
 
 ## 3. Go live
 
-1. Open http://localhost:3000/live → **Go live** → create a channel. You land in the **Studio**.
+1. Sign in as an organizer or scorer (after seeding: `organizer@arenahub.dev` / `arena123`), open
+   http://localhost:3000/live → **Go live** → create a channel. You land in the **Studio**. The seed data
+   already has one: http://localhost:3000/studio/campus-cup-live
 2. Choose one:
    - **This browser**: pick Camera or Screen → **Go live**. You can switch camera ↔ screen while live without dropping viewers.
    - **OBS (RTMP)**: Settings → Stream → Service *Custom*; paste *Server* and *Stream key* from the studio.
@@ -66,41 +114,86 @@ pushes the per-channel recording settings back within ~10 s.
 
 Viewers can toggle **Low latency / Stable** in the player at any time.
 
-## API (streaming)
+## API: streaming
+
+Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
+and at http://localhost:8000/docs.
+
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/api/v1/channels` | public: live first, with viewer counts |
-| POST | `/api/v1/channels` | public: returns `manage_token` **once** + ingest details |
-| GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status |
-| PATCH | `/api/v1/channels/{slug}` | `X-Manage-Token`: title, scoreboard, record flag |
-| DELETE | `/api/v1/channels/{slug}` | `X-Manage-Token` |
-| GET | `/api/v1/channels/{slug}/ingest` | `X-Manage-Token`: RTMP/SRT/WHIP URLs + key |
-| POST | `/api/v1/channels/{slug}/rotate-key` | `X-Manage-Token` |
+| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in) |
+| POST | `/api/v1/channels` | Organizer, Scorer or Admin: you become the owner; returns ingest details |
+| GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status, owner, `can_manage` |
+| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag |
+| DELETE | `/api/v1/channels/{slug}` | owner or admin |
+| GET | `/api/v1/channels/{slug}/ingest` | owner or admin: RTMP/SRT/WHIP URLs + stream key |
+| POST | `/api/v1/channels/{slug}/rotate-key` | owner or admin |
 | GET | `/api/v1/channels/{slug}/recordings` | public: replay segments with MP4 URLs |
-| POST | `/api/v1/media/auth` | called by MediaMTX only |
+| POST | `/api/v1/media/auth` | called by MediaMTX only (checks the stream key) |
 
-> **Ownership is temporary.** Until user accounts land (implementation plan, Sprint 1), a channel is owned by
-> whoever holds its manage token (kept in the creator's browser). Replace `owned_channel` in
-> `app/api/channels.py` with an organizer/scorer check, and link channels to matches.
+Signed-in requests send `Authorization: Bearer <token>` from `/api/v1/auth/login`. The stream key is a
+separate secret for encoders (OBS / the browser studio) and never appears in public responses.
 
 ## Configuration (`ARENAHUB_*` env vars or `backend/.env`)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./arenahub.db` | |
-| `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
-| `MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
-| `MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
-| `PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
-| `PUBLIC_SRT_HOST` | `srt://localhost:8890` | |
-| `PUBLIC_WEBRTC_URL` | `http://localhost:8889` | WHIP/WHEP base |
-| `PUBLIC_HLS_URL` | `http://localhost:8888` | |
-| `PUBLIC_PLAYBACK_URL` | `http://localhost:9996` | replay downloads |
+| `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY` |
+| `ARENAHUB_DATABASE_URL` | `sqlite:///./arenahub.db` | PostgreSQL: `postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub` |
+| `ARENAHUB_SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
+| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
+| `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
+| `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
+| `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
+| `ARENAHUB_PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
+| `ARENAHUB_PUBLIC_SRT_HOST` | `srt://localhost:8890` | |
+| `ARENAHUB_PUBLIC_WEBRTC_URL` | `http://localhost:8889` | WHIP/WHEP base |
+| `ARENAHUB_PUBLIC_HLS_URL` | `http://localhost:8888` | |
+| `ARENAHUB_PUBLIC_PLAYBACK_URL` | `http://localhost:9996` | replay downloads |
+
+## Database migrations
+
+The schema is defined only by the Alembic migrations in `backend/alembic/versions/`; nothing in the app
+creates tables directly (`app.seed` rebuilds the schema by running the migrations too). On startup the
+API checks the database is at the latest migration ("head") and refuses to run otherwise. It never
+migrates automatically.
+
+Run from `backend/` (Windows: `.venv\Scripts\python`):
+
+| Situation | Command |
+|---|---|
+| New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
+| Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
+| Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |
+
+Tests use isolated in-memory SQLite (`ARENAHUB_ENV=test`, which skips the startup check). Migration
+tests also run against PostgreSQL when `ARENAHUB_TEST_POSTGRES_URL` points at a **throwaway** database:
+
+```bash
+ARENAHUB_TEST_POSTGRES_URL=postgresql+psycopg://postgres@127.0.0.1:5432/arenahub_test .venv/bin/python -m pytest -q
+```
+
+## Testing from a phone
 
 To test from a phone on the same Wi-Fi, set the `PUBLIC_*` hosts to your laptop's LAN IP.
 Browsers only allow camera/screen capture on `https://` or `localhost`, so for phones as *broadcasters*
 use RTMP apps (e.g. Larix Broadcaster) or put the app behind HTTPS.
+
+### Streaming from a phone with Larix Broadcaster (tested on Android)
+
+1. Start the API with the `PUBLIC_*` addresses set to the laptop's LAN IP, e.g.
+   `ARENAHUB_PUBLIC_RTMP_URL=rtmp://192.168.0.144:1935/live` (and the WEBRTC/HLS/PLAYBACK/SRT ones likewise).
+2. On the phone, open the studio (`http://<laptop-ip>:3000/studio/<channel>`) → **OBS / encoder** tab →
+   copy **Full URL · phone apps** and paste it into Larix → Settings → Connections → URL.
+   Only that connection should be ticked.
+3. **Allow Larix on the local network.** Recent Android versions ask apps for permission before they can
+   reach devices on your Wi-Fi (Settings → Apps → Larix Broadcaster → Permissions → *Nearby devices* /
+   *Local network*). Without it Larix shows **"connection timeout"** even though the phone's browser can
+   open the site, and nothing appears in the MediaMTX log.
+4. Larix sends AAC audio, so viewers automatically get the stable HLS mode (~2–3 s) to keep sound.
 
 ## Production notes
 - Put MediaMTX behind TLS (or a reverse proxy) for WebRTC/HLS; set `webrtcAdditionalHosts` to the public IP and

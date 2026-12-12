@@ -1,0 +1,151 @@
+"""Fill the database with demo data.
+
+Run from the backend folder:  python -m app.seed
+This DELETES the existing database tables (streaming channels too), rebuilds the schema through
+the Alembic migrations (so the API's startup revision check passes), and adds the demo data.
+
+Demo accounts (password for all: arena123):
+  admin@arenahub.dev      Admin
+  organizer@arenahub.dev  Organizer
+  scorer@arenahub.dev     Scorer
+  viewer@arenahub.dev     Viewer
+  cs@arenahub.dev         Team Captain (CS Dept) ... and more captains below
+"""
+from sqlalchemy import Engine
+from sqlalchemy.orm import sessionmaker
+
+from .database import engine as app_engine
+from .migrations import reset_schema
+from .models import (
+    Channel,
+    Player,
+    Role,
+    Team,
+    TeamStatus,
+    Tournament,
+    TournamentFormat,
+    TournamentStatus,
+    User,
+)
+from .services.fixtures import generate_fixtures, record_result
+from .services.notifications import notify
+from .security import hash_password
+
+PASSWORD = "arena123"
+
+DEPARTMENTS = [
+    ("CS Dept", "cs"), ("Mech", "mech"), ("EEE", "eee"), ("Civil", "civil"),
+    ("Arts", "arts"), ("Business", "business"), ("Law", "law"), ("Medicine", "medicine"),
+]
+FIRST_NAMES = ["Rahim", "Karim", "Nafis", "Tanvir", "Sakib", "Arif", "Imran", "Fahim",
+               "Rafi", "Shuvo", "Tamim", "Ayon", "Mahin", "Zubair", "Nabil", "Rakib"]
+
+
+def squad(n: int, offset: int) -> list[Player]:
+    return [
+        Player(name=f"{FIRST_NAMES[(i + offset) % len(FIRST_NAMES)]} {chr(65 + (i + offset) % 26)}.",
+               jersey_number=i + 1)
+        for i in range(n)
+    ]
+
+
+def run(engine: Engine | None = None):
+    engine = engine or app_engine
+    reset_schema(engine)
+    db = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
+
+    def user(name, email, role):
+        u = User(name=name, email=email, password_hash=hash_password(PASSWORD), role=role)
+        db.add(u)
+        return u
+
+    user("Admin", "admin@arenahub.dev", Role.admin)
+    organizer = user("Sports Club", "organizer@arenahub.dev", Role.organizer)
+    scorer = user("Referee Hasan", "scorer@arenahub.dev", Role.scorer)
+    user("Student Viewer", "viewer@arenahub.dev", Role.viewer)
+    captains = {slug: user(f"{name} Captain", f"{slug}@arenahub.dev", Role.captain)
+                for name, slug in DEPARTMENTS}
+    gamers = {slug: user(f"{name} Captain", f"{slug}@arenahub.dev", Role.captain)
+              for name, slug in [("Nova", "nova"), ("Hexa", "hexa"), ("Rift", "rift")]}
+    db.flush()
+
+    # 1) League: Campus Cup (football) — in progress, some results in
+    league = Tournament(
+        name="Campus Cup", sport="football", category="sports", format=TournamentFormat.league,
+        status=TournamentStatus.registration_closed, start_date="2026-12-14", end_date="2026-12-28",
+        venue="UIU Main Field", max_teams=6, min_squad=7, max_squad=15, organizer_id=organizer.id,
+        rules="7-a-side, 2 x 20 minute halves. Win 3 pts, draw 1 pt.",
+    )
+    db.add(league)
+    db.flush()
+    league_teams = []
+    for i, (name, slug) in enumerate(DEPARTMENTS[:6]):
+        t = Team(tournament=league, name=name, captain_id=captains[slug].id,
+                 status=TeamStatus.approved, players=squad(9, i * 3))
+        db.add(t)
+        league_teams.append(t)
+    db.flush()
+    matches = generate_fixtures(db, league, league_teams, shuffle=False, double=False)
+    league.status = TournamentStatus.in_progress
+    scores = [(3, 1), (1, 1), (2, 0), (0, 2), (2, 2), (1, 0), (4, 1), (0, 0), (1, 3)]
+    for m, (h, a) in zip(sorted(matches, key=lambda x: (x.round, x.position)), scores):
+        m.scorer_id = scorer.id
+        record_result(db, m, h, a, None)
+    for m in matches:
+        m.scorer_id = scorer.id
+        m.scheduled_at = f"2026-12-{14 + m.round * 2} 15:00"
+
+    # 2) Knockout: Inter-Dept Cup (football) — quarter-finals partly played
+    cup = Tournament(
+        name="Inter-Dept Cup", sport="football", category="sports", format=TournamentFormat.knockout,
+        status=TournamentStatus.registration_closed, start_date="2027-01-05", end_date="2027-01-12",
+        venue="UIU Turf", max_teams=8, min_squad=5, max_squad=12, organizer_id=organizer.id,
+        rules="5-a-side knockout. Draws go to penalties.",
+    )
+    db.add(cup)
+    db.flush()
+    cup_teams = []
+    for i, (name, slug) in enumerate(DEPARTMENTS):
+        t = Team(tournament=cup, name=name, captain_id=captains[slug].id,
+                 status=TeamStatus.approved, players=squad(6, i * 2))
+        db.add(t)
+        cup_teams.append(t)
+    db.flush()
+    cup_matches = generate_fixtures(db, cup, cup_teams, shuffle=False, double=False)
+    cup.status = TournamentStatus.in_progress
+    qf = sorted([m for m in cup_matches if m.round == 1], key=lambda m: m.position)
+    for m in cup_matches:
+        m.scorer_id = scorer.id
+    record_result(db, qf[0], 3, 1, None)
+    record_result(db, qf[1], 2, 2, qf[1].home_team_id)  # won on penalties
+
+    # 3) Esports: Valorant Campus Open — registration open, teams waiting
+    val = Tournament(
+        name="Valorant Campus Open", sport="valorant", category="esports",
+        format=TournamentFormat.knockout, status=TournamentStatus.registration_open,
+        start_date="2027-01-20", max_teams=8, min_squad=5, max_squad=7,
+        organizer_id=organizer.id, rules="Best of 3, final best of 5.",
+    )
+    db.add(val)
+    db.flush()
+    for i, (name, slug) in enumerate([("Nova", "nova"), ("Hexa", "hexa"), ("Rift", "rift")]):
+        status = TeamStatus.approved if i == 0 else TeamStatus.pending
+        db.add(Team(tournament=val, name=name, captain_id=gamers[slug].id,
+                    status=status, players=squad(5, i * 5)))
+        notify(db, organizer.id, "team_registered",
+               f"{name} registered for {val.name} and is waiting for approval.", f"/tournaments/{val.id}")
+
+    # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
+    db.add(Channel(
+        slug="campus-cup-live", title="Campus Cup · Live", sport="football",
+        description="Matchday streams from the UIU Turf.", home_team="CS Dept", away_team="Mech",
+        owner_id=organizer.id,
+    ))
+
+    db.commit()
+    db.close()
+    print("Seeded. Log in with e.g. organizer@arenahub.dev / arena123")
+
+
+if __name__ == "__main__":
+    run()

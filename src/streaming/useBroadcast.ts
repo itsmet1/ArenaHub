@@ -24,6 +24,26 @@ function describe(e: unknown): string {
   return (err as Error)?.message ?? 'Something went wrong'
 }
 
+/**
+ * Why this page can't capture a camera / screen at all, or null if it can.
+ * Browsers expose capture only to secure pages (https or localhost); on plain http
+ * from another device (e.g. a phone opening http://192.168.x.x:3000) it is simply missing.
+ */
+export function captureBlocker(kind: SourceKind = 'camera'): string | null {
+  if (typeof window === 'undefined') return null
+  if (!window.isSecureContext) {
+    return (
+      `This page is on plain http (${window.location.host}), and browsers only allow camera and screen ` +
+      'capture on https or localhost. Open the studio over https, or broadcast from a computer / an RTMP app (OBS tab).'
+    )
+  }
+  if (!navigator.mediaDevices?.getUserMedia) return "This browser can't capture a camera."
+  if (kind === 'screen' && !navigator.mediaDevices.getDisplayMedia) {
+    return "Screen sharing isn't supported on this device. Use the camera instead."
+  }
+  return null
+}
+
 /** Everything needed to broadcast from this browser over WebRTC (WHIP). */
 export function useBroadcast(ingest: Ingest | null) {
   const [phase, setPhase] = useState<Phase>('idle')
@@ -108,6 +128,11 @@ export function useBroadcast(ingest: Ingest | null) {
 
   const switchTo = useCallback(
     async (kind: SourceKind, opts: { preset?: PresetKey; cameraId?: string; micId?: string } = {}) => {
+      const blocked = captureBlocker(kind)
+      if (blocked) {
+        setError(blocked)
+        return
+      }
       setError(null)
       const p = opts.preset ?? preset
       const cam = opts.cameraId ?? cameraId
@@ -228,6 +253,9 @@ export function useBroadcast(ingest: Ingest | null) {
   )
 
   return {
+    /** Set when this page can't capture anything (e.g. plain http on a phone). */
+    blocked: captureBlocker('camera'),
+    canShareScreen: captureBlocker('screen') === null,
     phase,
     source,
     preset,

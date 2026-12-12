@@ -3,6 +3,12 @@ const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 
 export type Sport = 'football' | 'cricket' | 'esports' | 'other'
 
+export type Role = 'admin' | 'organizer' | 'captain' | 'scorer' | 'viewer'
+
+export type User = { id: number; name: string; email: string; role: Role; is_active: boolean }
+
+export type UserBrief = { id: number; name: string }
+
 export type Scoreboard = {
   visible: boolean
   home_team: string
@@ -25,6 +31,9 @@ export type LiveStatus = {
 
 export type Channel = {
   slug: string
+  owner: UserBrief
+  /** The signed-in user may open the studio (owner or admin). */
+  can_manage: boolean
   title: string
   sport: Sport
   description: string
@@ -79,10 +88,40 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<T> {
+/* ---------------------------------------------------------------- login token */
+
+const TOKEN_KEY = 'arenahub.token'
+let memoryToken: string | null = null
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? memoryToken
+  } catch {
+    return memoryToken
+  }
+}
+
+export function setToken(token: string | null) {
+  memoryToken = token
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* storage blocked: stay signed in for this tab only */
+  }
+}
+
+/** Called when the server rejects our token (expired / account disabled). */
+let onUnauthorized: () => void = () => {}
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
-  if (init.token) headers.set('X-Manage-Token', init.token)
+  const token = getToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
   let res: Response
   try {
     res = await fetch(`${BASE}/api/v1${path}`, { ...init, headers })
@@ -90,10 +129,18 @@ async function req<T>(path: string, init: RequestInit & { token?: string } = {})
     throw new ApiError(0, 'Cannot reach the ArenaHub API. Is the backend running?')
   }
   if (!res.ok) {
+    if (res.status === 401 && token) onUnauthorized()
     let msg = res.statusText
     try {
       const body = await res.json()
-      msg = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+      msg =
+        typeof body.detail === 'string'
+          ? body.detail
+          : Array.isArray(body.detail)
+            ? body.detail
+                .map((d: { loc?: string[]; msg: string }) => `${d.loc?.slice(1).join('.') || 'field'}: ${d.msg}`)
+                .join('; ')
+            : JSON.stringify(body.detail)
     } catch {
       /* not json */
     }
@@ -102,18 +149,238 @@ async function req<T>(path: string, init: RequestInit & { token?: string } = {})
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
+export type RegisterInput = { name: string; email: string; password: string; role: 'viewer' | 'captain' }
+type TokenOut = { access_token: string; user: User }
+
 export const api = {
-  listChannels: () => req<{ items: Channel[] }>('/channels').then((r) => r.items),
+  // auth
+  login: (email: string, password: string) =>
+    req<TokenOut>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  register: (body: RegisterInput) => req<TokenOut>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+  me: () => req<User>('/auth/me'),
+
+  // streaming
+  listChannels: (opts: { mine?: boolean } = {}) =>
+    req<{ items: Channel[] }>(`/channels${opts.mine ? '?mine=true' : ''}`).then((r) => r.items),
   getChannel: (slug: string) => req<Channel>(`/channels/${slug}`),
   createChannel: (body: ChannelInput) =>
-    req<{ channel: Channel; manage_token: string; ingest: Ingest }>('/channels', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  updateChannel: (slug: string, token: string, body: ChannelPatch) =>
-    req<Channel>(`/channels/${slug}`, { method: 'PATCH', body: JSON.stringify(body), token }),
-  deleteChannel: (slug: string, token: string) => req<void>(`/channels/${slug}`, { method: 'DELETE', token }),
-  getIngest: (slug: string, token: string) => req<Ingest>(`/channels/${slug}/ingest`, { token }),
-  rotateKey: (slug: string, token: string) => req<Ingest>(`/channels/${slug}/rotate-key`, { method: 'POST', token }),
+    req<{ channel: Channel; ingest: Ingest }>('/channels', { method: 'POST', body: JSON.stringify(body) }),
+  updateChannel: (slug: string, body: ChannelPatch) =>
+    req<Channel>(`/channels/${slug}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteChannel: (slug: string) => req<void>(`/channels/${slug}`, { method: 'DELETE' }),
+  getIngest: (slug: string) => req<Ingest>(`/channels/${slug}/ingest`),
+  rotateKey: (slug: string) => req<Ingest>(`/channels/${slug}/rotate-key`, { method: 'POST' }),
   recordings: (slug: string) => req<Recording[]>(`/channels/${slug}/recordings`),
 }
+
+/** Roles that may create and run broadcast channels (admin can do everything). */
+export const canBroadcast = (u: User | null) => !!u && ['admin', 'organizer', 'scorer'].includes(u.role)
+
+export const ROLE_LABEL: Record<Role, string> = {
+  admin: 'Admin',
+  organizer: 'Organizer',
+  captain: 'Team Captain',
+  scorer: 'Scorer',
+  viewer: 'Viewer',
+}
+
+/* ================================================================ tournaments */
+
+export type TournamentStatus = 'draft' | 'registration_open' | 'registration_closed' | 'in_progress' | 'completed'
+export type TeamStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested'
+export type Format = 'knockout' | 'league'
+export type Category = 'sports' | 'esports'
+
+export type Tournament = {
+  id: number
+  name: string
+  sport: string
+  category: Category
+  format: Format
+  status: TournamentStatus
+  start_date: string | null
+  end_date: string | null
+  venue: string | null
+  max_teams: number
+  min_squad: number
+  max_squad: number
+  rules: string | null
+  points_win: number
+  points_draw: number
+  points_loss: number
+  organizer: UserBrief
+  champion_team_id: number | null
+  approved_teams: number
+  pending_teams: number
+  created_at: string
+}
+
+export type TournamentInput = {
+  name: string
+  sport: string
+  category: Category
+  format: Format
+  start_date: string | null
+  end_date: string | null
+  venue: string | null
+  max_teams: number
+  min_squad: number
+  max_squad: number
+  rules: string | null
+  points_win: number
+  points_draw: number
+  points_loss: number
+}
+
+export type Player = { id: number; name: string; jersey_number: number | null; position: string | null }
+export type PlayerInput = Omit<Player, 'id'>
+
+export type Team = {
+  id: number
+  tournament_id: number
+  name: string
+  status: TeamStatus
+  review_note: string | null
+  captain: UserBrief
+  players: Player[]
+  created_at: string
+}
+
+export type TeamBrief = { id: number; name: string }
+
+export type Match = {
+  id: number
+  tournament_id: number
+  round: number
+  round_name: string
+  position: number
+  home_team: TeamBrief | null
+  away_team: TeamBrief | null
+  home_score: number | null
+  away_score: number | null
+  winner_team_id: number | null
+  status: 'scheduled' | 'completed'
+  is_bye: boolean
+  scheduled_at: string | null
+  venue: string | null
+  scorer: UserBrief | null
+  next_match_id: number | null
+}
+
+export type AssignedMatch = Match & { tournament_name: string }
+
+export type StandingRow = {
+  team_id: number
+  team_name: string
+  played: number
+  won: number
+  drawn: number
+  lost: number
+  goals_for: number
+  goals_against: number
+  goal_difference: number
+  points: number
+}
+
+export type StatLeader = { team_name: string; value: number }
+
+export type Standings = {
+  table: StandingRow[]
+  most_wins: StatLeader | null
+  best_attack: StatLeader | null
+  best_defence: StatLeader | null
+  matches_played: number
+  matches_total: number
+}
+
+export type Notification = {
+  id: number
+  type: string
+  message: string
+  link: string | null
+  is_read: boolean
+  created_at: string
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
+})
+
+export const tournamentsApi = {
+  list: (f: { status?: TournamentStatus | ''; category?: Category | ''; mine?: boolean } = {}) => {
+    const q = new URLSearchParams()
+    if (f.status) q.set('status', f.status)
+    if (f.category) q.set('category', f.category)
+    if (f.mine) q.set('mine', 'true')
+    const qs = q.toString()
+    return req<Tournament[]>(`/tournaments${qs ? `?${qs}` : ''}`)
+  },
+  get: (id: number | string) => req<Tournament>(`/tournaments/${id}`),
+  create: (body: TournamentInput) => req<Tournament>('/tournaments', json('POST', body)),
+  setStatus: (id: number, status: TournamentStatus) => req<Tournament>(`/tournaments/${id}/status`, json('PATCH', { status })),
+  remove: (id: number) => req<void>(`/tournaments/${id}`, json('DELETE')),
+  teams: (id: number | string) => req<Team[]>(`/tournaments/${id}/teams`),
+  matches: (id: number | string) => req<Match[]>(`/tournaments/${id}/matches`),
+  standings: (id: number | string) => req<Standings>(`/tournaments/${id}/standings`),
+  generateFixtures: (id: number, opts: { shuffle: boolean; double_round_robin: boolean }) =>
+    req<Match[]>(`/tournaments/${id}/fixtures`, json('POST', opts)),
+  resetFixtures: (id: number) => req<void>(`/tournaments/${id}/fixtures`, json('DELETE')),
+  registerTeam: (id: number, body: { name: string; players: PlayerInput[] }) =>
+    req<Team>(`/tournaments/${id}/teams`, json('POST', body)),
+}
+
+export const teamsApi = {
+  mine: () => req<Team[]>('/teams/mine'),
+  get: (id: number | string) => req<Team>(`/teams/${id}`),
+  update: (id: number | string, body: { name: string; players: PlayerInput[] }) => req<Team>(`/teams/${id}`, json('PUT', body)),
+  review: (id: number, decision: 'approved' | 'rejected' | 'changes_requested', note: string | null) =>
+    req<Team>(`/teams/${id}/review`, json('POST', { decision, note })),
+  withdraw: (id: number) => req<void>(`/teams/${id}`, json('DELETE')),
+}
+
+export const matchesApi = {
+  assigned: () => req<AssignedMatch[]>('/matches/assigned'),
+  update: (id: number, body: { scheduled_at?: string | null; venue?: string | null; scorer_id?: number | null }) =>
+    req<Match>(`/matches/${id}`, json('PATCH', body)),
+  result: (id: number, body: { home_score: number; away_score: number; winner_team_id?: number | null }) =>
+    req<Match>(`/matches/${id}/result`, json('POST', body)),
+}
+
+export const usersApi = {
+  list: (role?: Role) => req<User[]>(`/users${role ? `?role=${role}` : ''}`),
+  setRole: (id: number, role: Role) => req<User>(`/users/${id}/role`, json('PATCH', { role })),
+  setActive: (id: number, active: boolean) => req<User>(`/users/${id}/active?active=${active}`, json('PATCH')),
+}
+
+export const notificationsApi = {
+  list: () => req<Notification[]>('/notifications'),
+  unreadCount: () => req<{ count: number }>('/notifications/unread-count').then((r) => r.count),
+  read: (id: number) => req<Notification>(`/notifications/${id}/read`, json('POST')),
+  readAll: () => req<{ ok: boolean }>('/notifications/read-all', json('POST')),
+}
+
+/* ---------------------------------------------------------------- permissions (UX only; server enforces) */
+
+export const can = {
+  organize: (u: User | null) => !!u && (u.role === 'organizer' || u.role === 'admin'),
+  captain: (u: User | null) => !!u && (u.role === 'captain' || u.role === 'admin'),
+  score: (u: User | null) => !!u && u.role === 'scorer',
+  admin: (u: User | null) => !!u && u.role === 'admin',
+  ownTournament: (u: User | null, t: Tournament) => !!u && (u.role === 'admin' || u.id === t.organizer.id),
+}
+
+export const STATUS_LABEL: Record<TournamentStatus | TeamStatus | Match['status'], string> = {
+  draft: 'Draft',
+  registration_open: 'Registration open',
+  registration_closed: 'Registration closed',
+  in_progress: 'In progress',
+  completed: 'Completed',
+  pending: 'Pending review',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  changes_requested: 'Changes requested',
+  scheduled: 'Scheduled',
+}
+
+export const sportLabel = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())

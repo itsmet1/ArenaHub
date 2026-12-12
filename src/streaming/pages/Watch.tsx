@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Clapperboard, Play, Settings2 } from 'lucide-react'
 import { api, ApiError, type Recording } from '@/lib/api'
-import { manageTokens } from '@/lib/manageTokens'
 import { cn } from '@/lib/utils'
 import { Player } from '../Player'
-import { CopyField, ErrorBar, Page, Tag, formatDuration, timeAgo, useNow, usePoll } from '../ui'
+import { CopyField, ErrorBar, Page, Tag, formatDuration, timeAgo, useNow, usePoll } from '@/app/ui'
 
 export function Watch() {
   const { slug = '' } = useParams()
@@ -13,7 +12,6 @@ export function Watch() {
   const [recordings, setRecordings] = useState<Recording[] | null>(null)
   const [vod, setVod] = useState<Recording | null>(null)
   const now = useNow(1000)
-  const mine = Boolean(manageTokens.get(slug))
 
   const wasLive = channel?.status.live
   useEffect(() => {
@@ -50,11 +48,11 @@ export function Watch() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-3">
             <Tag>
-              {channel ? `${channel.sport} · ${st?.live ? 'On air' : 'Off air'}` : 'Loading'}
+              {channel ? `${channel.sport} · ${st?.live ? 'On air' : 'Off air'} · by ${channel.owner.name}` : 'Loading'}
             </Tag>
             <h1 className="display text-5xl md:text-7xl">{channel?.title ?? '—'}</h1>
           </div>
-          {mine ? (
+          {channel?.can_manage ? (
             <Link
               to={`/studio/${slug}`}
               className="flex items-center gap-2 border-2 border-foreground px-4 py-3 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background"
