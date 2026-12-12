@@ -435,7 +435,7 @@ function EncoderPanel({
             ) : null}
           </Block>
           <Block n="02" title="WHIP" note="OBS 30+: Service “WHIP”. Sub-second for viewers, with sound.">
-            <CopyField label="Server" value={ingest.whip_url} />
+            <CopyField label="Server" value={new URL(ingest.whip_url, window.location.href).toString()} />
             <CopyField label="Bearer token" value={ingest.stream_key} secret />
           </Block>
           <Block n="03" title="SRT" note="Unstable networks (mobile data). Paste as the full URL.">
@@ -481,7 +481,7 @@ function EncoderPanel({
       )}
       {channel && !channel.status.webrtc_audio_ok && channel.status.live ? (
         <p className="border-l-4 border-accent pl-4 text-sm opacity-80">
-          This stream carries AAC audio (RTMP). Viewers get it over low-latency HLS (~2–3 s) so they keep sound. Use WHIP
+          This stream carries AAC audio (RTMP). Viewers get it over HLS (~3–5 s) so they keep sound. Use WHIP
           with Opus for sub-second latency with audio.
         </p>
       ) : null}

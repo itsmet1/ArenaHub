@@ -144,7 +144,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
         const { default: Hls } = await import('hls.js')
         if (cancelled) return
         if (Hls.isSupported()) {
-          const h = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2, backBufferLength: 30 })
+          const h = new Hls({ lowLatencyMode: false, liveSyncDurationCount: 2, backBufferLength: 30 })
           h.on(Hls.Events.ERROR, (_e, d) => {
             if (!d.fatal) return
             h.destroy()
@@ -272,7 +272,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
               {muted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
             </IconBtn>
             <span className="ml-2 font-mono text-[10px] uppercase tracking-widest opacity-70">
-              {delivery === 'webrtc' ? 'WebRTC · < 1 s delay' : 'LL-HLS · ~2–3 s delay'}
+              {delivery === 'webrtc' ? 'WebRTC · < 1 s delay' : 'HLS · ~3–5 s delay'}
             </span>
           </div>
           <div className="flex items-center gap-1">
@@ -287,7 +287,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
               >
                 <Zap className="size-3.5" aria-hidden /> Low latency
               </ModeBtn>
-              <ModeBtn active={delivery === 'hls'} onClick={() => setPicked('hls')} title="Most compatible, ~2–3 s behind">
+              <ModeBtn active={delivery === 'hls'} onClick={() => setPicked('hls')} title="Most compatible (incl. iPhone), ~3–5 s behind">
                 <ShieldCheck className="size-3.5" aria-hidden /> Stable
               </ModeBtn>
             </div>

@@ -42,11 +42,15 @@ class Settings(BaseSettings):
     mediamtx_playback_url: str = "http://127.0.0.1:9996"
 
     # Public addresses handed to broadcasters and viewers.
+    # RTMP/SRT go straight to MediaMTX, so they need a host other devices can reach.
     public_rtmp_url: str = "rtmp://localhost:1935/live"
     public_srt_host: str = "srt://localhost:8890"
-    public_webrtc_url: str = "http://localhost:8889"
-    public_hls_url: str = "http://localhost:8888"
-    public_playback_url: str = "http://localhost:9996"
+    # WebRTC signalling, HLS and replays are served under the web app's own origin (the Vite dev
+    # server proxies /media/*; in production the reverse proxy does), so they work over http and
+    # https and from any device that can open the site. Absolute URLs also work.
+    public_webrtc_url: str = "/media/webrtc"
+    public_hls_url: str = "/media/hls"
+    public_playback_url: str = "/media/playback"
 
     @model_validator(mode="after")
     def _require_real_secret_in_production(self):
