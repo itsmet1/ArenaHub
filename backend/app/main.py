@@ -6,13 +6,18 @@ Docs: http://localhost:8000/docs
 import asyncio
 import contextlib
 import logging
+from pathlib import Path
 
+from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, select
+from sqlalchemy import select
+from sqlalchemy.engine import Engine
 
 from .config import get_settings
-from .database import Base, SessionLocal, engine
+from .database import SessionLocal, engine
 from .models import Channel
 from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users
 from .services.media import get_media
@@ -48,22 +53,38 @@ async def resync_loop() -> None:
         await asyncio.sleep(RESYNC_SECONDS)
 
 
-def check_schema() -> None:
-    """Fail fast on a database created by an older version (there are no migrations yet)."""
-    insp = inspect(engine)
-    if "channels" in insp.get_table_names():
-        columns = {c["name"] for c in insp.get_columns("channels")}
-        if "owner_id" not in columns:
-            raise RuntimeError(
-                "The database was created by an older ArenaHub version (channels have no owner). "
-                "Reset it with `python -m app.seed` (demo data) or delete backend/arenahub.db."
-            )
+def expected_migration_heads() -> tuple[str, ...]:
+    backend_dir = Path(__file__).resolve().parents[1]
+    alembic_config = Config(str(backend_dir / "alembic.ini"))
+    heads = tuple(sorted(ScriptDirectory.from_config(alembic_config).get_heads()))
+    if not heads:
+        raise RuntimeError(f"No Alembic migration heads found under {backend_dir / 'alembic'}.")
+    return heads
+
+
+def check_database_revision(database_engine: Engine | None = None) -> None:
+    """Fail fast unless the database is at the migration head(s) in this application."""
+    database_engine = engine if database_engine is None else database_engine
+    expected = expected_migration_heads()
+    with database_engine.connect() as connection:
+        current = tuple(sorted(MigrationContext.configure(connection).get_current_heads()))
+
+    if current != expected:
+        current_label = ", ".join(current) if current else "none"
+        expected_label = ", ".join(expected)
+        raise RuntimeError(
+            "Database Alembic revision mismatch: "
+            f"current revision(s): {current_label}; expected: {expected_label}. "
+            "Apply the required migrations with `python -m alembic -c alembic.ini upgrade head` "
+            "from the backend directory, then restart the API."
+        )
 
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
-    check_schema()
-    Base.metadata.create_all(bind=engine)  # TODO: replace with Alembic migrations (plan §2.1)
+    settings = get_settings()
+    if settings.env != "test" or engine.dialect.name != "sqlite":
+        check_database_revision()
     task = asyncio.create_task(resync_loop())
     yield
     task.cancel()
