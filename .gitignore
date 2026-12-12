@@ -34,3 +34,4 @@ next-env.d.ts
 
 # Local VS Code settings
 .vscode/
+/media/mediamtx.exe
