@@ -193,3 +193,10 @@ def downgrade() -> None:
     op.drop_table("teams")
     op.drop_table("tournaments")
     op.drop_table("users")
+
+    # PostgreSQL keeps ENUM types after their tables are dropped; remove them so a later
+    # `upgrade` can recreate them (otherwise: DuplicateObject 'type "role" already exists').
+    bind = op.get_bind()
+    if bind.dialect.name == "postgresql":
+        for enum_name in ("matchstatus", "teamstatus", "tournamentstatus", "tournamentformat", "role"):
+            sa.Enum(name=enum_name).drop(bind, checkfirst=True)

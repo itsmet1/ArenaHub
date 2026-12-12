@@ -6,11 +6,7 @@ Docs: http://localhost:8000/docs
 import asyncio
 import contextlib
 import logging
-from pathlib import Path
-
-from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
@@ -18,6 +14,7 @@ from sqlalchemy.engine import Engine
 
 from .config import get_settings
 from .database import SessionLocal, engine
+from .migrations import migration_heads
 from .models import Channel
 from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users
 from .services.media import get_media
@@ -54,12 +51,7 @@ async def resync_loop() -> None:
 
 
 def expected_migration_heads() -> tuple[str, ...]:
-    backend_dir = Path(__file__).resolve().parents[1]
-    alembic_config = Config(str(backend_dir / "alembic.ini"))
-    heads = tuple(sorted(ScriptDirectory.from_config(alembic_config).get_heads()))
-    if not heads:
-        raise RuntimeError(f"No Alembic migration heads found under {backend_dir / 'alembic'}.")
-    return heads
+    return migration_heads()
 
 
 def check_database_revision(database_engine: Engine | None = None) -> None:
@@ -75,8 +67,8 @@ def check_database_revision(database_engine: Engine | None = None) -> None:
         raise RuntimeError(
             "Database Alembic revision mismatch: "
             f"current revision(s): {current_label}; expected: {expected_label}. "
-            "Apply the required migrations with `python -m alembic -c alembic.ini upgrade head` "
-            "from the backend directory, then restart the API."
+            "From backend/: run `python -m alembic -c alembic.ini upgrade head` to migrate, "
+            "or `python -m app.seed` to reset to demo data (destructive). Then restart the API."
         )
 
 

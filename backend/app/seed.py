@@ -1,7 +1,8 @@
 """Fill the database with demo data.
 
 Run from the backend folder:  python -m app.seed
-This DELETES the existing database tables (streaming channels too) and starts fresh.
+This DELETES the existing database tables (streaming channels too), rebuilds the schema through
+the Alembic migrations (so the API's startup revision check passes), and adds the demo data.
 
 Demo accounts (password for all: arena123):
   admin@arenahub.dev      Admin
@@ -10,7 +11,11 @@ Demo accounts (password for all: arena123):
   viewer@arenahub.dev     Viewer
   cs@arenahub.dev         Team Captain (CS Dept) ... and more captains below
 """
-from .database import Base, SessionLocal, engine
+from sqlalchemy import Engine
+from sqlalchemy.orm import sessionmaker
+
+from .database import engine as app_engine
+from .migrations import reset_schema
 from .models import (
     Channel,
     Player,
@@ -44,10 +49,10 @@ def squad(n: int, offset: int) -> list[Player]:
     ]
 
 
-def run():
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
+def run(engine: Engine | None = None):
+    engine = engine or app_engine
+    reset_schema(engine)
+    db = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
 
     def user(name, email, role):
         u = User(name=name, email=email, password_hash=hash_password(PASSWORD), role=role)

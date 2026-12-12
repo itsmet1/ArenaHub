@@ -30,9 +30,18 @@ Needs **Python 3.10+** (3.13 tested). On macOS: `brew install python@3.13`.
 cd backend
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m app.seed       # optional: demo data (DELETES all tables, channels included)
+
+# Create the database — pick ONE:
+.venv/bin/python -m app.seed                          # demo data (DESTRUCTIVE: wipes ArenaHub tables, rebuilds via migrations)
+.venv/bin/python -m alembic -c alembic.ini upgrade head   # empty schema, keeps nothing to wipe
+
 .venv/bin/uvicorn app.main:app --reload --port 8000     # or: pnpm dev:api from the repo root
 ```
+
+On Windows use `.venv\Scripts\python` instead of `.venv/bin/python`.
+
+The API refuses to start unless the database is at the latest migration. If it says
+**"Database Alembic revision mismatch"**, run one of the two commands above (see *Database migrations*).
 
 Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 
@@ -126,11 +135,6 @@ and at http://localhost:8000/docs.
 Signed-in requests send `Authorization: Bearer <token>` from `/api/v1/auth/login`. The stream key is a
 separate secret for encoders (OBS / the browser studio) and never appears in public responses.
 
-> **Older database schema:** the baseline migration is for a fresh database. Do not apply it to a
-> database that already contains these tables. Inspect the schema and review a baseline-stamping
-> procedure before bringing an existing database under Alembic management. The seed script is
-> destructive and must not be used as a schema-upgrade method.
-
 ## Configuration (`ARENAHUB_*` env vars or `backend/.env`)
 
 | Variable | Default | Notes |
@@ -150,20 +154,29 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 
 ## Database migrations
 
-Alembic is configured in `backend/alembic/`; its baseline describes the seven existing SQLAlchemy
-models. The API checks that the database is at the application's Alembic head before starting and
-does not run migrations automatically. Apply migrations explicitly before starting the API.
-Tests set `ARENAHUB_ENV=test` and use isolated in-memory SQLite; this explicit test-only mode skips
-the production revision check.
+The schema is defined only by the Alembic migrations in `backend/alembic/versions/`; nothing in the app
+creates tables directly (`app.seed` rebuilds the schema by running the migrations too). On startup the
+API checks the database is at the latest migration ("head") and refuses to run otherwise. It never
+migrates automatically.
 
-Do not apply the baseline to a database that already has these tables; inspect the schema first and
-use a reviewed baseline-stamping procedure for an existing database.
+Run from `backend/` (Windows: `.venv\Scripts\python`):
 
-For a fresh, empty database, run this from `backend/` before starting the API:
+| Situation | Command |
+|---|---|
+| New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
+| Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
+| Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |
 
-```powershell
-python -m alembic -c alembic.ini upgrade head
+Tests use isolated in-memory SQLite (`ARENAHUB_ENV=test`, which skips the startup check). Migration
+tests also run against PostgreSQL when `ARENAHUB_TEST_POSTGRES_URL` points at a **throwaway** database:
+
+```bash
+ARENAHUB_TEST_POSTGRES_URL=postgresql+psycopg://postgres@127.0.0.1:5432/arenahub_test .venv/bin/python -m pytest -q
 ```
+
+## Testing from a phone
 
 To test from a phone on the same Wi-Fi, set the `PUBLIC_*` hosts to your laptop's LAN IP.
 Browsers only allow camera/screen capture on `https://` or `localhost`, so for phones as *broadcasters*
