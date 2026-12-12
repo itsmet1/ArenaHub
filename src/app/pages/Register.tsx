@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { AuthShell, safeNext } from './AuthShell'
 import { ErrorBar, Field, Segmented, inputCls } from '../ui'
 
-type SignupRole = 'viewer' | 'captain'
+type SignupRole = 'viewer' | 'player' | 'captain'
 
 export function Register() {
   const { register } = useAuth()
@@ -41,7 +41,7 @@ export function Register() {
           Join the <span className="text-primary">arena</span>
         </>
       }
-      kicker="Watch and follow matches, or register your team as its captain. Organizer and scorer accounts are given out by an admin."
+      kicker="Watch and follow matches, join a team as a player, or register a team as its captain. Organizer and scorer accounts are given out by an admin."
     >
       <form onSubmit={submit} className="flex flex-col gap-6">
         <Field label="Name">
@@ -98,6 +98,7 @@ export function Register() {
             onChange={setRole}
             options={[
               { value: 'viewer', label: 'Watch & follow' },
+              { value: 'player', label: 'Join a team' },
               { value: 'captain', label: 'Captain a team' },
             ]}
           />

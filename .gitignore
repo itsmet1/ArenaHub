@@ -28,11 +28,21 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-# media server
-/media/recordings
-/media/mediamtx
-# Ignore everything inside the media folder
-media/*
 
-# Except the .gitkeep file so the folder itself is tracked
-!media/.gitkeep
+# MediaMTX runtime files and generated recordings
+/media/*.exe
+/media/*.dll
+/media/recordings/
+/media/**/*.mp4
+/media/**/*.mkv
+/media/**/*.mov
+/media/**/*.avi
+/media/**/*.webm
+/media/**/*.m3u8
+/media/**/*.ts
+/media/**/*.jpg
+/media/**/*.jpeg
+/media/**/*.png
+/media/**/*.gif
+/media/**/*.bmp
+/media/**/*.webp
