@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .database import engine as app_engine
 from .migrations import reset_schema
+from .services.usernames import username_from_email
 from .models import (
     Channel,
     Player,
@@ -54,8 +55,11 @@ def run(engine: Engine | None = None):
     reset_schema(engine)
     db = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)()
 
+    taken_usernames: set[str] = set()
+
     def user(name, email, role, username=None):
-        u = User(name=name, username=username or email.split("@")[0], email=email,
+        username = username or username_from_email(email, taken_usernames)
+        u = User(name=name, username=username, email=email,
                  password_hash=hash_password(PASSWORD), role=role)
         db.add(u)
         return u

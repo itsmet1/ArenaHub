@@ -353,7 +353,7 @@ export const matchesApi = {
 
 export const usersApi = {
   list: (role?: Role) => req<User[]>(`/users${role ? `?role=${role}` : ''}`),
-  lookup: (username: string) => req<User[]>(`/users/lookup?username=${encodeURIComponent(username)}`),
+  lookup: (username: string) => req<UserBrief[]>(`/users/lookup?username=${encodeURIComponent(username)}`),
   setRole: (id: number, role: Role) => req<User>(`/users/${id}/role`, json('PATCH', { role })),
   setActive: (id: number, active: boolean) => req<User>(`/users/${id}/active?active=${active}`, json('PATCH')),
 }

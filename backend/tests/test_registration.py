@@ -79,7 +79,8 @@ def test_my_teams(client, users):
     client.post(f"/api/v1/tournaments/{t['id']}/teams", json={"name": "Alpha", "players": players(2)},
                 headers=users["cap1"])
     r = client.get("/api/v1/teams/mine", headers=users["cap1"])
-    assert r.json() == []
+    # Tournament registrations stay visible so captains can follow their review status.
+    assert [x["name"] for x in r.json()] == ["Alpha"]
     assert client.get("/api/v1/teams/mine", headers=users["viewer"]).status_code == 403
 
 

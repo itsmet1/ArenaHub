@@ -4,14 +4,16 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Role, User
-from ..schemas import RoleUpdate, UserOut
+from ..schemas import RoleUpdate, UserBrief, UserOut
 from ..security import require_roles
 from ..services.notifications import notify
 
 router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("/lookup", response_model=list[UserOut])
+# Public-profile fields only: captains search by username prefix, so returning emails here
+# would let any captain harvest every user's email address.
+@router.get("/lookup", response_model=list[UserBrief])
 def lookup_users(
     username: str,
     db: Session = Depends(get_db),

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -31,8 +31,9 @@ def get_team_or_404(db: Session, team_id: int) -> Team:
 def my_teams(db: Session = Depends(get_db), user: User = Depends(require_roles(Role.captain))):
     return db.scalars(
         select(Team)
-        .where(Team.captain_id == user.id, Team.tournament_id.is_(None))
-        .order_by(Team.created_at.desc())
+        .where(Team.captain_id == user.id)
+        # reusable teams first, then tournament registrations; newest first within each
+        .order_by(Team.tournament_id.is_not(None), Team.created_at.desc())
     ).all()
 
 
@@ -60,7 +61,7 @@ def accept_team_invitation(
     if invitation:
         invitation.type = "team_invitation_accepted"
         invitation.message = f"You accepted the invitation to join {player.team.name}. "
-        invitation.link = f"/teams/{player.team.id}"
+        invitation.link = None  # answered; nothing left to open
         invitation.is_read = True
     notify(db, player.team.captain_id, "team_invitation_accepted",
            f"{user.name} accepted the invitation to join {player.team.name}.",
@@ -92,7 +93,7 @@ def decline_team_invitation(
     if invitation:
         invitation.type = "team_invitation_declined"
         invitation.message = f"You declined the invitation to join {player.team.name}. "
-        invitation.link = f"/teams/{player.team.id}"
+        invitation.link = None  # answered; nothing left to open
         invitation.is_read = True
     notify(db, player.team.captain_id, "team_invitation_declined",
            f"{user.name} declined the invitation to join {player.team.name}.",
@@ -220,8 +221,6 @@ def review_team(
     t = team.tournament
     if t is None:
         raise HTTPException(400, "Reusable teams cannot be reviewed")
-    if t is None:
-        raise HTTPException(400, "A reusable team cannot be withdrawn from a tournament")
     require_owner(user, t)
     if t.status not in (TournamentStatus.registration_open, TournamentStatus.registration_closed):
         raise HTTPException(400, "Teams can only be reviewed before fixtures are generated")
@@ -249,6 +248,19 @@ def withdraw_team(
 ):
     team = get_team_or_404(db, team_id)
     t = team.tournament
+    if t is None:
+        # A captain's reusable team. Tournament registrations copied from it keep their squads.
+        if team.captain_id != user.id and user.role != Role.admin:
+            raise HTTPException(403, "Only the team's captain can delete it")
+        for registration in db.scalars(select(Team).where(Team.source_team_id == team.id)):
+            registration.source_team_id = None
+        player_links = [f"/teams/invitations/{p.id}" for p in team.players]
+        if player_links:  # invitations to a deleted team can no longer be answered
+            db.execute(delete(Notification).where(
+                Notification.type == "team_invitation", Notification.link.in_(player_links)))
+        db.delete(team)
+        db.commit()
+        return
     if team.captain_id != user.id and not is_owner(user, t):
         raise HTTPException(403, "Only the captain or organizer can remove this team")
     if t.matches:
