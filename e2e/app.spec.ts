@@ -45,6 +45,10 @@ test('public visitors can browse tournaments, brackets and tables', async () => 
   await expect(page.getByText('Quarter-finals').first()).toBeVisible()
   await expect(page.getByText('Champion').first()).toBeVisible()
 
+  await page.goto('/tournaments/1?tab=fixtures')
+  // kick-offs are stored with a UTC offset and shown in the viewer's own time zone
+  await expect(page.getByText(/(GMT|UTC)/).first()).toBeVisible()
+
   await page.goto('/tournaments/1?tab=table')
   await expect(page.locator('tbody tr').first()).toContainText('CS Dept')
 
@@ -117,6 +121,24 @@ test('captain builds a reusable team, a player accepts, and the team registers',
   await page.goto('/my-teams')
   await expect(page.getByRole('heading', { name: 'Tournament registrations' })).toBeVisible()
   await expect(page.getByText(/pending invitations/i)).toHaveCount(0)
+  await logout()
+})
+
+test('a viewer who accepts an invitation becomes a player without reloading', async () => {
+  await login('mech@arenahub.dev')
+  await page.goto('/teams/new')
+  await page.getByLabel('Team name').fill('Mech Reserves')
+  await page.getByLabel('Player 1 username').fill('viewer')
+  await page.getByRole('button', { name: /create team/i }).click()
+  await expect(page.getByText(/pending invitations/i)).toBeVisible()
+  await logout()
+
+  await login('viewer@arenahub.dev')
+  await expect(page.getByRole('link', { name: 'My player page' })).toHaveCount(0)
+  await page.goto('/notifications')
+  await page.getByRole('button', { name: 'Accept' }).first().click()
+  await expect(page.getByText(/you accepted/i).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'My player page' }).first()).toBeVisible()
   await logout()
 })
 

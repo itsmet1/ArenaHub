@@ -123,7 +123,7 @@ def run(engine: Engine | None = None):
         record_result(db, m, h, a, None)
     for m in matches:
         m.scorer_id = scorer.id
-        m.scheduled_at = f"2026-12-{14 + m.round * 2} 15:00"
+        m.scheduled_at = f"2026-12-{14 + m.round * 2}T15:00+06:00"  # Dhaka time
 
     # 2) Knockout: Inter-Dept Cup (football) — quarter-finals partly played
     cup = Tournament(

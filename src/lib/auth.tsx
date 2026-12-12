@@ -8,6 +8,8 @@ type AuthState = {
   login: (email: string, password: string) => Promise<User>
   register: (input: RegisterInput) => Promise<User>
   logout: () => void
+  /** Re-read the signed-in account, e.g. after the server changed its role. */
+  refreshUser: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -45,7 +47,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user
   }, [])
 
-  const value = useMemo(() => ({ user, loading, login, register, logout }), [user, loading, login, register, logout])
+  const refreshUser = useCallback(async () => {
+    if (!getToken()) return
+    try {
+      setUser(await api.me())
+    } catch {
+      /* a 401 already signs out via the unauthorized handler */
+    }
+  }, [])
+
+  const value = useMemo(
+    () => ({ user, loading, login, register, logout, refreshUser }),
+    [user, loading, login, register, logout, refreshUser],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

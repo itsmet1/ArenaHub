@@ -207,9 +207,17 @@ class MatchWithTournament(MatchOut):
 
 
 class MatchUpdate(BaseModel):
+    # ISO 8601 with a UTC offset, e.g. "2026-12-16T15:00+06:00"; null clears it.
     scheduled_at: str | None = None
     venue: str | None = None
     scorer_id: int | None = None
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _kickoff_with_time_zone(cls, v: str | None) -> str | None:
+        from .services.match_times import normalize_kickoff
+
+        return None if v is None or not v.strip() else normalize_kickoff(v)
 
 
 class ResultIn(BaseModel):

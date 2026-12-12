@@ -7,6 +7,12 @@ import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } fr
 import { Btn, ErrorBar, Field, inputCls } from '@/app/ui'
 import { ResultForm } from './ResultForm'
 
+/** e.g. "GMT+6": the zone kick-offs are entered in (stored with this offset, shown to viewers in theirs). */
+function localZone() {
+  const part = new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')
+  return part?.value ?? 'local'
+}
+
 function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: User[]; onSaved: () => void }) {
   const [when, setWhen] = useState(toInputDateTime(match.scheduled_at))
   const [venue, setVenue] = useState(match.venue ?? '')
@@ -37,7 +43,7 @@ function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: User
 
   return (
     <form onSubmit={submit} className="grid gap-4 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end">
-      <Field label="Kick-off">
+      <Field label="Kick-off" hint={`Your local time (${localZone()})`}>
         <input type="datetime-local" className={inputCls} value={when} onChange={(e) => setWhen(e.target.value)} />
       </Field>
       <Field label="Venue">

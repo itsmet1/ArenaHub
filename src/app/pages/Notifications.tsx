@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { notificationsApi, teamsApi, type Notification } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 import { RequireUser } from '../Gate'
 import { Container, Empty, Loading, PageHeader, outlineCls, useLoad } from '../kit'
@@ -45,6 +46,7 @@ export function Notifications() {
 
 function List() {
   const nav = useNavigate()
+  const { refreshUser } = useAuth()
   const { data, error, reload, setData } = useLoad(() => notificationsApi.list(), [])
   const unread = data?.filter((n) => !n.is_read).length ?? 0
 
@@ -121,6 +123,9 @@ function List() {
                                 : item
                             ) ?? null)
                             window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
+                            // Accepting can turn a viewer into a player: pick up the new role so the
+                            // "My player page" link appears without a reload.
+                            await refreshUser()
                           } catch (err) {
                             setData((list) => list ?? null)
                           }
