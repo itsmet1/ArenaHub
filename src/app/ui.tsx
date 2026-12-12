@@ -265,23 +265,57 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   )
 }
 
+/**
+ * Copy text to the clipboard. The async Clipboard API only exists on secure pages (https / localhost),
+ * so on plain http (e.g. a phone opening http://192.168.x.x:3000) fall back to a hidden textarea.
+ */
+export async function copyText(value: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    /* fall through to the legacy path */
+  }
+  const ta = document.createElement('textarea')
+  ta.value = value
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  ta.setSelectionRange(0, value.length)
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  ta.remove()
+  return ok
+}
+
 export function CopyField({ label, value, secret = false }: { label: string; value: string; secret?: boolean }) {
   const [shown, setShown] = useState(!secret)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1400)
-    } catch {
-      /* clipboard blocked */
-    }
+    const ok = await copyText(value)
+    // If even the fallback is blocked, reveal the value so it can be long-pressed and copied by hand.
+    if (!ok) setShown(true)
+    setCopied(ok ? 'yes' : 'failed')
+    setTimeout(() => setCopied(null), ok ? 1400 : 4000)
   }
   return (
     <div className="flex flex-col gap-2">
       <span className="font-mono text-xs uppercase tracking-widest opacity-70">{label}</span>
       <div className="flex border-2 border-foreground">
-        <code className="min-w-0 flex-1 truncate px-3 py-2.5 font-mono text-sm">
+        <code
+          className={cn(
+            'min-w-0 flex-1 select-all px-3 py-2.5 font-mono text-sm',
+            copied === 'failed' ? 'break-all' : 'truncate',
+          )}
+        >
           {shown ? value : '•'.repeat(Math.min(28, value.length))}
         </code>
         {secret ? (
@@ -300,12 +334,17 @@ export function CopyField({ label, value, secret = false }: { label: string; val
           aria-label={`Copy ${label}`}
           className={cn(
             'border-l-2 border-foreground px-3 transition-colors hover:bg-foreground hover:text-background',
-            copied && 'bg-primary text-primary-foreground',
+            copied === 'yes' && 'bg-primary text-primary-foreground',
           )}
         >
-          {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+          {copied === 'yes' ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
         </button>
       </div>
+      {copied === 'failed' ? (
+        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary">
+          Couldn't copy automatically: long-press the text to select and copy it.
+        </span>
+      ) : null}
     </div>
   )
 }

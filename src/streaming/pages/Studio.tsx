@@ -257,18 +257,29 @@ function BrowserPanel({
         {!bc.stream ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-6 p-6 text-center">
             <div className="grid-lines absolute inset-0 text-background" aria-hidden />
-            <span className="display relative text-5xl md:text-7xl">Pick a source</span>
-            <div className="relative flex flex-wrap justify-center gap-3">
-              <Btn variant="primary" onClick={() => pick('camera')}>
-                <Camera className="size-4" aria-hidden /> Camera
-              </Btn>
-              <Btn className="border-2 border-background hover:bg-background hover:text-foreground" onClick={() => pick('screen')}>
-                <MonitorUp className="size-4" aria-hidden /> Screen / game
-              </Btn>
-            </div>
-            <span className="relative max-w-md font-mono text-[10px] uppercase tracking-widest opacity-60">
-              Esports: share the game window. Physical sport: use a phone or webcam on the touchline.
-            </span>
+            {bc.blocked ? (
+              <>
+                <span className="display relative text-4xl md:text-6xl">Camera blocked here</span>
+                <p className="relative max-w-lg text-sm leading-relaxed opacity-80">{bc.blocked}</p>
+              </>
+            ) : (
+              <>
+                <span className="display relative text-5xl md:text-7xl">Pick a source</span>
+                <div className="relative flex flex-wrap justify-center gap-3">
+                  <Btn variant="primary" onClick={() => pick('camera')}>
+                    <Camera className="size-4" aria-hidden /> Camera
+                  </Btn>
+                  {bc.canShareScreen ? (
+                    <Btn className="border-2 border-background hover:bg-background hover:text-foreground" onClick={() => pick('screen')}>
+                      <MonitorUp className="size-4" aria-hidden /> Screen / game
+                    </Btn>
+                  ) : null}
+                </div>
+                <span className="relative max-w-md font-mono text-[10px] uppercase tracking-widest opacity-60">
+                  Esports: share the game window. Physical sport: use a phone or webcam on the touchline.
+                </span>
+              </>
+            )}
           </div>
         ) : null}
 
@@ -309,8 +320,10 @@ function BrowserPanel({
               value={bc.source}
               onChange={pick}
               options={[
-                { value: 'camera', label: <><Camera className="size-4" aria-hidden /> Camera</> },
-                { value: 'screen', label: <><MonitorUp className="size-4" aria-hidden /> Screen</> },
+                { value: 'camera' as const, label: <><Camera className="size-4" aria-hidden /> Camera</> },
+                ...(bc.canShareScreen
+                  ? [{ value: 'screen' as const, label: <><MonitorUp className="size-4" aria-hidden /> Screen</> }]
+                  : []),
               ]}
             />
           </div>
@@ -409,6 +422,13 @@ function EncoderPanel({
           <Block n="01" title="RTMP" note="OBS, Streamlabs, vMix, Larix (phone). Most compatible.">
             <CopyField label="Server" value={ingest.rtmp_server} />
             <CopyField label="Stream key" value={ingest.rtmp_stream_key} secret />
+            <CopyField label="Full URL · phone apps (Larix, etc.)" value={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} secret />
+            {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
+              <p className="text-xs text-primary">
+                This address only works on this computer. To stream from a phone, start the API with its public
+                addresses set to this computer's network IP (see backend/README.md).
+              </p>
+            ) : null}
           </Block>
           <Block n="02" title="WHIP" note="OBS 30+: Service “WHIP”. Sub-second for viewers, with sound.">
             <CopyField label="Server" value={ingest.whip_url} />
