@@ -54,7 +54,8 @@ function List() {
       await notificationsApi.read(n.id).catch(() => {})
       window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
     }
-    if (n.link) nav(n.link)
+    // Invitation links only identify the invitation (answered with the buttons); there's no page.
+    if (n.link && !n.link.startsWith('/teams/invitations/')) nav(n.link)
   }
 
   return (
@@ -114,7 +115,7 @@ function List() {
                                     ...item,
                                     type: 'team_invitation_accepted',
                                     message: `You accepted the invitation to join ${team.name}.`,
-                                    link: `/teams/${team.id}`,
+                                    link: null,
                                     is_read: true,
                                   }
                                 : item

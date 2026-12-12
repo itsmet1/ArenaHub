@@ -75,3 +75,43 @@ def test_downgrade_then_upgrade_round_trips(engine):
             assert c.scalar(text("select count(*) from pg_type where typtype = 'e'")) == 0
         command.upgrade(cfg, "head")
     check_database_revision(engine)
+
+
+def test_0002_backfills_usernames_for_existing_users(engine):
+    """Upgrading a populated 0001 database gives every user a valid, unique username."""
+    reset_schema(engine)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0001_baseline")
+        for i, email in enumerate(["cs@uiu.ac.bd", "CS@other.org", "rahim+test@x.com", "ok.name@x.com"], 1):
+            c.execute(text("INSERT INTO users (id, name, email, password_hash, role, is_active, created_at) "
+                           "VALUES (:i, 'U', :e, 'x', 'viewer', true, CURRENT_TIMESTAMP)"), {"i": i, "e": email})
+        c.execute(text("INSERT INTO tournaments (id, name, sport, category, format, status, max_teams, min_squad, "
+                       "max_squad, points_win, points_draw, points_loss, organizer_id, created_at) VALUES "
+                       "(1, 'Cup', 'football', 'sports', 'league', 'draft', 8, 1, 10, 3, 1, 0, 1, CURRENT_TIMESTAMP)"))
+        c.execute(text("INSERT INTO teams (id, tournament_id, name, captain_id, status, created_at) "
+                       "VALUES (1, 1, 'T', 1, 'pending', CURRENT_TIMESTAMP)"))
+        c.execute(text("INSERT INTO players (id, team_id, name) VALUES (1, 1, 'Old Player')"))
+        command.upgrade(cfg, "head")
+    check_database_revision(engine)
+    with engine.connect() as c:
+        names = [r[0] for r in c.execute(text("SELECT username FROM users ORDER BY id"))]
+        assert names == ["cs_user", "CS_user2", "rahimtest", "ok.name"]
+        assert c.scalar(text("SELECT member_status FROM players WHERE id = 1")) == "accepted"
+
+
+def test_seed_usernames_follow_signup_rules(engine):
+    seed.run(engine)
+    with engine.connect() as c:
+        names = [r[0] for r in c.execute(text("SELECT username FROM users"))]
+    assert len(names) == len({n.lower() for n in names})
+    assert all(3 <= len(n) <= 30 for n in names), names
+
+
+def test_revision_ids_fit_alembic_version_column():
+    """alembic_version.version_num is VARCHAR(32). SQLite ignores the limit; PostgreSQL doesn't."""
+    from alembic.script import ScriptDirectory
+
+    ids = [rev.revision for rev in ScriptDirectory.from_config(alembic_config()).walk_revisions()]
+    assert ids and all(len(i) <= 32 for i in ids), [i for i in ids if len(i) > 32]
