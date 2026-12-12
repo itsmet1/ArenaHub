@@ -30,4 +30,4 @@ yarn-error.log*
 next-env.d.ts
 # media server
 /media/recordings
-/media/mediamtx
+/media/mediamtx.exe
