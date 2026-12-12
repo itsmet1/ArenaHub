@@ -28,6 +28,7 @@ def pg_engine():
     return create_engine(PG_URL)
 
 
+# Demo data: 17 users (incl. Demo Captain and Demo Player), 3 tournaments, 1 streaming channel.
 def counts(engine):
     with engine.connect() as c:
         return tuple(c.scalar(select(func.count()).select_from(m)) for m in (User, Tournament, Channel))
@@ -43,7 +44,7 @@ def engine(request, tmp_path):
 def test_seed_on_empty_database_is_accepted_at_startup(engine):
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (15, 3, 1)
+    assert counts(engine) == (17, 3, 1)
 
 
 def test_seed_repairs_database_built_without_migrations(engine):
@@ -55,14 +56,14 @@ def test_seed_repairs_database_built_without_migrations(engine):
         check_database_revision(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (15, 3, 1)
+    assert counts(engine) == (17, 3, 1)
 
 
 def test_seed_is_repeatable(engine):
     seed.run(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (15, 3, 1)
+    assert counts(engine) == (17, 3, 1)
 
 
 def test_downgrade_then_upgrade_round_trips(engine):
@@ -115,3 +116,25 @@ def test_revision_ids_fit_alembic_version_column():
 
     ids = [rev.revision for rev in ScriptDirectory.from_config(alembic_config()).walk_revisions()]
     assert ids and all(len(i) <= 32 for i in ids), [i for i in ids if len(i) > 32]
+
+
+def test_player_role_round_trips(engine):
+    """0003 adds the "player" role (a native ENUM value on PostgreSQL); downgrading makes players viewers."""
+    reset_schema(engine)
+    insert = text("INSERT INTO users (name, username, email, password_hash, role, is_active, created_at) "
+                  "VALUES ('P', 'pl', 'p@x.com', 'x', 'player', true, CURRENT_TIMESTAMP)")
+    with engine.begin() as c:
+        c.execute(insert)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0002_usernames_teams")
+        assert c.scalar(text("SELECT role FROM users WHERE username = 'pl'")) == "viewer"
+    engine.dispose()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        c.execute(text("UPDATE users SET role = 'player' WHERE username = 'pl'"))
+    check_database_revision(engine)
