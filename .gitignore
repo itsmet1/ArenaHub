@@ -31,3 +31,8 @@ next-env.d.ts
 # media server
 /media/recordings
 /media/mediamtx
+# Ignore everything inside the media folder
+media/*
+
+# Except the .gitkeep file so the folder itself is tracked
+!media/.gitkeep
