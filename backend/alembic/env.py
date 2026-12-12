@@ -17,7 +17,7 @@ import app.models  # noqa: F401
 
 config = context.config
 
-if config.config_file_name is not None:
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 database_url = get_settings().database_url
@@ -38,6 +38,15 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    # Callers inside the app (e.g. the demo-data seed) pass their own connection so the migrations
+    # run against exactly the same database, including in-memory SQLite in tests.
+    provided = config.attributes.get("connection")
+    if provided is not None:
+        context.configure(connection=provided, target_metadata=target_metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
