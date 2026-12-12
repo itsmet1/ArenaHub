@@ -30,4 +30,8 @@ yarn-error.log*
 next-env.d.ts
 # media server
 /media/recordings
+/media/mediamtx
+
+# Local VS Code settings
+.vscode/
 /media/mediamtx.exe

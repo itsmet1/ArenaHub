@@ -1,11 +1,25 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { api, type Sport } from '@/lib/api'
-import { manageTokens } from '@/lib/manageTokens'
-import { ErrorBar, Field, Page, SPORTS, SPORT_IMAGE, Segmented, Tag, Toggle, inputCls } from '../ui'
+import { api, canBroadcast, type Sport } from '@/lib/api'
+import { RequireUser } from '@/app/Gate'
+import { ErrorBar, Field, Page, SPORTS, SPORT_IMAGE, Segmented, Tag, Toggle, inputCls } from '@/app/ui'
 
 export function NewChannel() {
+  return (
+    <RequireUser
+      allow={canBroadcast}
+      denied={{
+        title: 'Broadcasting is for organizers & scorers',
+        text: 'Ask an admin to give your account the Organizer or Scorer role. You can still watch every stream.',
+      }}
+    >
+      <NewChannelForm />
+    </RequireUser>
+  )
+}
+
+function NewChannelForm() {
   const nav = useNavigate()
   const [title, setTitle] = useState('')
   const [sport, setSport] = useState<Sport>('football')
@@ -22,7 +36,6 @@ export function NewChannel() {
     setError(null)
     try {
       const res = await api.createChannel({ title, sport, description, home_team: home, away_team: away, record })
-      manageTokens.set(res.channel.slug, res.manage_token)
       nav(`/studio/${res.channel.slug}`)
     } catch (err) {
       setError((err as Error).message)

@@ -31,13 +31,21 @@ export function Nav() {
             </li>
           ))}
         </ul>
-        <Link
-          to="/live"
-          className="flex items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12"
-        >
-          <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
-          Watch live
-        </Link>
+        <div className="flex items-center gap-4">
+          <Link
+            to="/tournaments"
+            className="font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary"
+          >
+            Tournaments
+          </Link>
+          <Link
+            to="/live"
+            className="flex items-center gap-2 bg-primary px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground transition-transform hover:-skew-x-12"
+          >
+            <span className="size-2 animate-blink rounded-full bg-foreground" aria-hidden />
+            Watch live
+          </Link>
+        </div>
       </nav>
       <motion.div className="h-0.5 origin-left bg-primary" style={{ scaleX: progress }} aria-hidden />
     </header>
