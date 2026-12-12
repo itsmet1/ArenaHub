@@ -49,3 +49,7 @@ next-env.d.ts
 /media/**/*.gif
 /media/**/*.bmp
 /media/**/*.webp
+
+# browser tests
+/test-results/
+/playwright-report/
