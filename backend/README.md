@@ -64,7 +64,9 @@ Scorer from the users API. Every check runs on the server (`app/security.py`, `a
 | Change roles, disable accounts | ✓ | | | | |
 
 SQLite (`backend/arenahub.db`) is used by default. Point at PostgreSQL with
-`ARENAHUB_DATABASE_URL=postgresql+psycopg://user:pass@localhost/arenahub` (and `pip install psycopg[binary]`).
+`ARENAHUB_DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub`
+(install dependencies with `pip install -r requirements.txt`). Copy `backend/.env.example` to
+`backend/.env` and replace `YOUR_PASSWORD` locally. Never commit a real password.
 
 ## 2. Run the media server
 
@@ -124,25 +126,44 @@ and at http://localhost:8000/docs.
 Signed-in requests send `Authorization: Bearer <token>` from `/api/v1/auth/login`. The stream key is a
 separate secret for encoders (OBS / the browser studio) and never appears in public responses.
 
-> **Upgrading an older database:** there are no migrations yet. If the API refuses to start with
-> "created by an older ArenaHub version", run `python -m app.seed` (or delete `backend/arenahub.db`).
+> **Older database schema:** the baseline migration is for a fresh database. Do not apply it to a
+> database that already contains these tables. Inspect the schema and review a baseline-stamping
+> procedure before bringing an existing database under Alembic management. The seed script is
+> destructive and must not be used as a schema-upgrade method.
 
 ## Configuration (`ARENAHUB_*` env vars or `backend/.env`)
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ENV` | `development` | `production` refuses to start without a real `SECRET_KEY` |
-| `DATABASE_URL` | `sqlite:///./arenahub.db` | |
-| `SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
-| `ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
-| `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
-| `MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
-| `MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
-| `PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
-| `PUBLIC_SRT_HOST` | `srt://localhost:8890` | |
-| `PUBLIC_WEBRTC_URL` | `http://localhost:8889` | WHIP/WHEP base |
-| `PUBLIC_HLS_URL` | `http://localhost:8888` | |
-| `PUBLIC_PLAYBACK_URL` | `http://localhost:9996` | replay downloads |
+| `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY` |
+| `ARENAHUB_DATABASE_URL` | `sqlite:///./arenahub.db` | PostgreSQL: `postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub` |
+| `ARENAHUB_SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
+| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
+| `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
+| `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
+| `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
+| `ARENAHUB_PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
+| `ARENAHUB_PUBLIC_SRT_HOST` | `srt://localhost:8890` | |
+| `ARENAHUB_PUBLIC_WEBRTC_URL` | `http://localhost:8889` | WHIP/WHEP base |
+| `ARENAHUB_PUBLIC_HLS_URL` | `http://localhost:8888` | |
+| `ARENAHUB_PUBLIC_PLAYBACK_URL` | `http://localhost:9996` | replay downloads |
+
+## Database migrations
+
+Alembic is configured in `backend/alembic/`; its baseline describes the seven existing SQLAlchemy
+models. The API checks that the database is at the application's Alembic head before starting and
+does not run migrations automatically. Apply migrations explicitly before starting the API.
+Tests set `ARENAHUB_ENV=test` and use isolated in-memory SQLite; this explicit test-only mode skips
+the production revision check.
+
+Do not apply the baseline to a database that already has these tables; inspect the schema first and
+use a reviewed baseline-stamping procedure for an existing database.
+
+For a fresh, empty database, run this from `backend/` before starting the API:
+
+```powershell
+python -m alembic -c alembic.ini upgrade head
+```
 
 To test from a phone on the same Wi-Fi, set the `PUBLIC_*` hosts to your laptop's LAN IP.
 Browsers only allow camera/screen capture on `https://` or `localhost`, so for phones as *broadcasters*

@@ -203,14 +203,63 @@ def test_status_parsing_from_mediamtx_payload():
     assert st.video_codec == "H264" and st.audio_codec == "Opus" and st.webrtc_audio_ok
 
 
-def test_old_database_is_detected_at_startup(monkeypatch):
+def test_current_migration_revision_is_accepted():
     from sqlalchemy import create_engine, text
 
-    from app import main as main_mod
+    from app.main import check_database_revision, expected_migration_heads
 
-    old = create_engine("sqlite://")
-    with old.begin() as conn:
-        conn.execute(text("CREATE TABLE channels (id INTEGER PRIMARY KEY, slug TEXT, manage_token_hash TEXT)"))
-    monkeypatch.setattr(main_mod, "engine", old)
-    with pytest.raises(RuntimeError, match="older ArenaHub version"):
-        main_mod.check_schema()
+    test_engine = create_engine("sqlite://")
+    try:
+        with test_engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE alembic_version "
+                "(version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+            ))
+            for revision in expected_migration_heads():
+                conn.execute(
+                    text("INSERT INTO alembic_version (version_num) VALUES (:revision)"),
+                    {"revision": revision},
+                )
+
+        check_database_revision(test_engine)
+    finally:
+        test_engine.dispose()
+
+
+@pytest.mark.parametrize("revision", [None, "outdated_revision"])
+def test_startup_rejects_missing_or_outdated_migration_revision(monkeypatch, revision):
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import StaticPool
+
+    from app import main as main_mod
+    from app.config import Settings
+
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    if revision is not None:
+        with test_engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE alembic_version "
+                "(version_num VARCHAR(32) NOT NULL PRIMARY KEY)"
+            ))
+            conn.execute(
+                text("INSERT INTO alembic_version (version_num) VALUES (:revision)"),
+                {"revision": revision},
+            )
+
+    monkeypatch.setattr(main_mod, "engine", test_engine)
+    monkeypatch.setattr(
+        main_mod,
+        "get_settings",
+        lambda: Settings(env="development", database_url="sqlite://"),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="Database Alembic revision mismatch"):
+            with TestClient(main_mod.app):
+                pass
+    finally:
+        test_engine.dispose()
