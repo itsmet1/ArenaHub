@@ -8,6 +8,7 @@ import {
   MicOff,
   Minus,
   MonitorUp,
+  QrCode,
   Plus,
   Radio,
   RefreshCw,
@@ -427,6 +428,7 @@ function EncoderPanel({
             <CopyField label="Server" value={ingest.rtmp_server} />
             <CopyField label="Stream key" value={ingest.rtmp_stream_key} secret />
             <CopyField label="Full URL · phone apps (Larix, etc.)" value={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} secret />
+            <PhoneQr url={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} name={channel?.title ?? slug} />
             {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
               <p className="text-xs text-primary">
                 This address only works on this computer. To stream from a phone, start the API with its public
@@ -485,6 +487,78 @@ function EncoderPanel({
           with Opus for sub-second latency with audio.
         </p>
       ) : null}
+    </div>
+  )
+}
+
+/** Larix Broadcaster "Grove" link: opening it (e.g. by scanning) adds the connection in Larix. */
+function larixLink(url: string, name: string) {
+  const q = [
+    ['conn[][url]', url],
+    ['conn[][name]', `ArenaHub · ${name}`.slice(0, 60)],
+    ['conn[][overwrite]', 'on'],
+  ]
+  return `larix://set/v1?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`
+}
+
+/**
+ * Scan-to-connect for phone encoders. The code contains the stream key, so it stays hidden until
+ * asked for, and is drawn locally (nothing is sent to a QR service).
+ */
+function PhoneQr({ url, name }: { url: string; name: string }) {
+  const [kind, setKind] = useState<'larix' | 'url'>('larix')
+  const [shown, setShown] = useState(false)
+  const [src, setSrc] = useState<string | null>(null)
+  const text = kind === 'larix' ? larixLink(url, name) : url
+
+  useEffect(() => {
+    if (!shown) return
+    let alive = true
+    import('qrcode')
+      .then((qr) => qr.toDataURL(text, { margin: 2, width: 264, errorCorrectionLevel: 'M' }))
+      .then(
+        (data) => alive && setSrc(data),
+        () => alive && setSrc(null),
+      )
+    return () => {
+      alive = false
+    }
+  }, [shown, text])
+
+  if (!shown) {
+    return (
+      <Btn variant="outline" onClick={() => setShown(true)}>
+        <QrCode className="size-4" aria-hidden /> Show QR for phone
+      </Btn>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3 border-2 border-foreground p-3">
+      <Segmented
+        label="QR code contents"
+        value={kind}
+        onChange={setKind}
+        options={[
+          { value: 'larix', label: 'Larix' },
+          { value: 'url', label: 'Plain URL' },
+        ]}
+      />
+      <div className="flex flex-wrap items-start gap-4">
+        {src ? (
+          <img src={src} alt={kind === 'larix' ? 'QR code that adds this channel to Larix Broadcaster' : 'QR code of the RTMP URL'} className="size-44 bg-white [image-rendering:pixelated]" />
+        ) : (
+          <div className="size-44 animate-pulse bg-foreground/10" />
+        )}
+        <p className="min-w-40 flex-1 text-sm opacity-80">
+          {kind === 'larix'
+            ? 'Scan with the phone camera: Larix Broadcaster opens and adds this connection. Then tap the record button to go live.'
+            : 'For other apps: scan, then paste the copied URL into the app’s RTMP connection.'}{' '}
+          <strong>Contains your stream key.</strong> Don’t show it on stream.
+        </p>
+      </div>
+      <Btn variant="ghost" onClick={() => setShown(false)}>
+        Hide QR
+      </Btn>
     </div>
   )
 }

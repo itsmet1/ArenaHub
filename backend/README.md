@@ -55,6 +55,11 @@ Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 | Viewer | viewer@arenahub.dev |
 | Team Captain | cs@arenahub.dev (also mech, eee, civil, arts, business, law, medicine, nova, hexa, rift) |
 
+**More accounts for trying features by hand** (fresh captains without teams, players to invite, a second
+organizer/scorer/admin, viewers): `.venv/bin/python -m app.demo_users`. It never deletes anything, skips
+accounts that already exist, and can be run on a database you're using. Same password; the list is in
+`app/demo_users.py`.
+
 Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
 part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval).
 

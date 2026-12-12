@@ -109,6 +109,12 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   await picker.selectOption({ index: 1 })
   await expect(page.getByLabel('home team name')).toHaveValue(fixture.split(' vs ')[0])
   await expect(page.getByLabel('home team name')).toHaveAttribute('readonly', '')
+  // Phone encoders can scan the connection instead of typing it (hidden until asked: it holds the key).
+  await page.getByRole('button', { name: 'OBS / encoder' }).click()
+  await page.getByRole('button', { name: 'Show QR for phone' }).click()
+  await expect(page.getByAltText(/Larix Broadcaster/)).toHaveAttribute('src', /^data:image\/png/)
+  await page.getByRole('button', { name: 'Plain URL' }).click()
+  await expect(page.getByAltText('QR code of the RTMP URL')).toHaveAttribute('src', /^data:image\/png/)
   // No media server in this test run: answer the replay list instead of letting it 503.
   await page.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
   await page.goto(`/live/${slug}`)
