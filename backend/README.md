@@ -169,6 +169,19 @@ To test from a phone on the same Wi-Fi, set the `PUBLIC_*` hosts to your laptop'
 Browsers only allow camera/screen capture on `https://` or `localhost`, so for phones as *broadcasters*
 use RTMP apps (e.g. Larix Broadcaster) or put the app behind HTTPS.
 
+### Streaming from a phone with Larix Broadcaster (tested on Android)
+
+1. Start the API with the `PUBLIC_*` addresses set to the laptop's LAN IP, e.g.
+   `ARENAHUB_PUBLIC_RTMP_URL=rtmp://192.168.0.144:1935/live` (and the WEBRTC/HLS/PLAYBACK/SRT ones likewise).
+2. On the phone, open the studio (`http://<laptop-ip>:3000/studio/<channel>`) → **OBS / encoder** tab →
+   copy **Full URL · phone apps** and paste it into Larix → Settings → Connections → URL.
+   Only that connection should be ticked.
+3. **Allow Larix on the local network.** Recent Android versions ask apps for permission before they can
+   reach devices on your Wi-Fi (Settings → Apps → Larix Broadcaster → Permissions → *Nearby devices* /
+   *Local network*). Without it Larix shows **"connection timeout"** even though the phone's browser can
+   open the site, and nothing appears in the MediaMTX log.
+4. Larix sends AAC audio, so viewers automatically get the stable HLS mode (~2–3 s) to keep sound.
+
 ## Production notes
 - Put MediaMTX behind TLS (or a reverse proxy) for WebRTC/HLS; set `webrtcAdditionalHosts` to the public IP and
   open UDP 8189.

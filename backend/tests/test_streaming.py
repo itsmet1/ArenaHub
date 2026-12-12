@@ -263,3 +263,26 @@ def test_startup_rejects_missing_or_outdated_migration_revision(monkeypatch, rev
                 pass
     finally:
         test_engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "status, body, expected",
+    [
+        (200, '[{"start": "2026-12-12T10:00:00Z", "duration": 5}]', [{"start": "2026-12-12T10:00:00Z", "duration": 5}]),
+        (404, "not found", []),
+        (400, '{"status":"error","error":"lstat /x/recordings/live/abc: no such file or directory"}', []),
+        (400, '{"status":"error","error":"invalid path"}', None),
+        (500, "boom", None),
+    ],
+)
+def test_recordings_list_from_playback_server(monkeypatch, status, body, expected):
+    import asyncio
+
+    import httpx
+
+    from app.services.media import MediaClient
+
+    transport = httpx.MockTransport(lambda req: httpx.Response(status, text=body))
+    client = MediaClient("http://api", "http://playback")
+    monkeypatch.setattr(client, "_client", lambda: httpx.AsyncClient(transport=transport))
+    assert asyncio.run(client.recordings("live/abc")) == expected

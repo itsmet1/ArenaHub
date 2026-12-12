@@ -39,8 +39,15 @@ async function exchange(pc: RTCPeerConnection, url: string, headers: Record<stri
   return loc ? new URL(loc, url).toString() : null
 }
 
-function endSession(sessionUrl: string | null, headers: Record<string, string> = {}) {
-  if (sessionUrl) fetch(sessionUrl, { method: 'DELETE', headers }).catch(() => {})
+/**
+ * End a WHIP/WHEP session, then close the peer connection. Closing first would make the server
+ * drop the session on its own and answer the DELETE with 404, so wait for the reply (max 1 s).
+ */
+function endSession(pc: RTCPeerConnection, sessionUrl: string | null, headers: Record<string, string> = {}) {
+  if (!sessionUrl) return pc.close()
+  const timeout = new Promise((resolve) => setTimeout(resolve, 1000))
+  const del = fetch(sessionUrl, { method: 'DELETE', headers }).catch(() => {})
+  void Promise.race([del, timeout]).then(() => pc.close())
 }
 
 /* ------------------------------------------------------------------ WHEP (viewer) */
@@ -61,10 +68,7 @@ export async function whepPlay(url: string, onTrack: (stream: MediaStream) => vo
     return {
       pc,
       stream,
-      close: () => {
-        pc.close()
-        endSession(session)
-      },
+      close: () => endSession(pc, session),
     }
   } catch (e) {
     pc.close()
@@ -138,10 +142,7 @@ export async function whipPublish(
       p.encodings[0].maxBitrate = bps
       await vt.sender.setParameters(p)
     },
-    stop: () => {
-      pc.close()
-      endSession(session, auth)
-    },
+    stop: () => endSession(pc, session, auth),
   }
 }
 

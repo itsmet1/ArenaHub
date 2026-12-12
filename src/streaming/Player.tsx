@@ -10,6 +10,8 @@ type Delivery = 'webrtc' | 'hls'
 type State = 'connecting' | 'playing' | 'buffering'
 
 const RETRY_MS = 2000
+/** Low-latency attempts that may fail in a row before the player settles on HLS. */
+const MAX_WEBRTC_FAILURES = 2
 
 /* ---------------------------------------------------------------- score overlay */
 
@@ -74,6 +76,8 @@ export function Player({ channel, vod, onExitVod }: Props) {
   const [muted, setMuted] = useState(true)
   const [notice, setNotice] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  // Consecutive low-latency failures; reset once a connection is established.
+  const webrtcFailures = useRef(0)
 
   const live = channel.status.live
   const { whep, hls } = channel.playback
@@ -91,29 +95,49 @@ export function Player({ channel, vod, onExitVod }: Props) {
     setState('connecting')
 
     if (delivery === 'webrtc') {
+      // One bad attempt (a hiccup while the stream is starting, a slow network) shouldn't cost
+      // viewers their low latency: retry first, fall back to HLS only after repeated failures.
+      const failed = (reason: string) => {
+        if (cancelled) return
+        webrtcFailures.current += 1
+        console.warn(`[player] low-latency attempt ${webrtcFailures.current}/${MAX_WEBRTC_FAILURES} failed: ${reason}`)
+        if (webrtcFailures.current < MAX_WEBRTC_FAILURES) return retry()
+        setNotice('Low-latency mode unavailable on this network. Switched to stable.')
+        setFallback(true)
+        setPicked(null)
+      }
       whepPlay(whep, (stream) => {
+        // A cancelled attempt can still deliver tracks after its replacement has started;
+        // letting it win would freeze the picture on a stream that's about to close.
+        if (cancelled) return
         if (video.srcObject !== stream) video.srcObject = stream
         video.play().catch(() => {})
       })
         .then((s) => {
           if (cancelled) return s.close()
           cleanup = s.close
+          let connected = false
           s.pc.onconnectionstatechange = () => {
             const st = s.pc.connectionState
+            if (st === 'connected') {
+              connected = true
+              webrtcFailures.current = 0
+            }
             if (st === 'failed' || st === 'disconnected' || st === 'closed') {
               if (cancelled) return
               setState('connecting')
               s.close()
-              retry()
+              // A working connection that dropped just reconnects; one that never connected
+              // (blocked network path) counts towards falling back to HLS.
+              if (connected) retry()
+              else failed(`connection ${st} before media flowed`)
             }
           }
         })
         .catch((err: Error & { status?: number }) => {
           if (cancelled) return
           if (err.status === 404) return retry() // publisher just dropped; wait for it
-          setNotice('Low-latency mode unavailable on this network. Switched to stable.')
-          setFallback(true)
-          setPicked(null)
+          failed(err.message || String(err))
         })
     } else {
       ;(async () => {
@@ -255,7 +279,10 @@ export function Player({ channel, vod, onExitVod }: Props) {
             <div role="group" aria-label="Delivery mode" className="flex border border-background/30">
               <ModeBtn
                 active={delivery === 'webrtc'}
-                onClick={() => setPicked('webrtc')}
+                onClick={() => {
+                  webrtcFailures.current = 0
+                  setPicked('webrtc')
+                }}
                 title={audioOk ? 'Sub-second latency' : 'This stream has AAC audio — low-latency mode plays video only'}
               >
                 <Zap className="size-3.5" aria-hidden /> Low latency
