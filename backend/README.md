@@ -200,7 +200,26 @@ use RTMP apps (e.g. Larix Broadcaster) or put the app behind HTTPS.
    open the site, and nothing appears in the MediaMTX log.
 4. Larix sends AAC audio, so viewers automatically get the stable HLS mode (~2–3 s) to keep sound.
 
+## Live updates (WebSocket)
+
+Pages refresh themselves when data changes instead of polling: `ws://<host>/api/v1/ws` (proxied by Vite in dev).
+Messages are JSON:
+
+| Client sends | Server replies |
+|---|---|
+| `{"action": "auth", "token": "<access token>"}` (optional, first) | `{"type": "authed", "signed_in": true}` |
+| `{"action": "subscribe", "topic": "tournament:3"}` | `{"type": "subscribed", …}` or `{"type": "error", …}` |
+| `{"action": "ping"}` | `{"type": "pong"}` |
+
+Topics: `user:<id>` (your notifications; needs `auth`), `tournament:<id>` (drafts: organizer/admin only),
+`channel:<slug>`, `channels`. Events are only `{"topic", "type": "changed" | "status"}`; the page then refetches
+through the REST API, so permissions live in one place. Commits are detected with SQLAlchemy session hooks
+(`app/realtime.py`); stream live/viewer changes come from one shared MediaMTX poll that runs only while someone
+watches. The hub is in-process: with several API servers, fan out through Redis pub/sub.
+
 ## Production notes
+- Reverse proxies must pass WebSocket upgrades for `/api/v1/ws` (nginx: `proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";`).
 - Put MediaMTX behind TLS (or a reverse proxy) for WebRTC/HLS; set `webrtcAdditionalHosts` to the public IP and
   open UDP 8189.
 - Add a TURN server (`webrtcICEServers2`) for viewers behind strict NATs; the player falls back to HLS otherwise.

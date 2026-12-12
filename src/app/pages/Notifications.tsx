@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { notificationsApi, teamsApi, type Notification } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { RequireUser } from '../Gate'
 import { Container, Empty, Loading, PageHeader, outlineCls, useLoad } from '../kit'
@@ -46,8 +47,9 @@ export function Notifications() {
 
 function List() {
   const nav = useNavigate()
-  const { refreshUser } = useAuth()
+  const { user, refreshUser } = useAuth()
   const { data, error, reload, setData } = useLoad(() => notificationsApi.list(), [])
+  useLiveTopics([user && `user:${user.id}`], reload)
   const unread = data?.filter((n) => !n.is_read).length ?? 0
 
   const open = async (n: Notification) => {

@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { ErrorBar, LiveBadge, Page, SPORT_IMAGE, Tag, ViewerBadge, timeAgo, usePoll, useNow } from '@/app/ui'
 
 export function LiveHub() {
-  const { data, error } = usePoll(api.listChannels, 5000)
+  const { data, error } = usePoll(api.listChannels, 5000, [], ['channels'])
   const now = useNow(30000)
   const channels = data ?? []
   const liveCount = channels.filter((c) => c.status.live).length

@@ -11,6 +11,7 @@ import {
   type Tournament,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { GateMessage } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatDate, outlineCls, useLoad } from '@/app/kit'
@@ -38,6 +39,8 @@ export function TournamentDetail() {
     ])
     return { t, teams, matches }
   }, [id, user?.id])
+  // Results, fixtures, teams and status changes made by anyone show up without a reload.
+  useLiveTopics([`tournament:${id}`], reload)
 
   if (error instanceof ApiError && error.status === 404) {
     return (

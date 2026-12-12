@@ -1,5 +1,5 @@
 // Typed client for the ArenaHub API. In dev, Vite proxies /api to the FastAPI server.
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
+export const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 
 export type Sport = 'football' | 'cricket' | 'esports' | 'other'
 
@@ -101,7 +101,16 @@ export function getToken(): string | null {
   }
 }
 
+const tokenListeners = new Set<() => void>()
+
+/** Run `fn` whenever the access token changes (sign-in, renewal, sign-out). Returns an unsubscribe. */
+export function onTokenChange(fn: () => void): () => void {
+  tokenListeners.add(fn)
+  return () => tokenListeners.delete(fn)
+}
+
 export function setToken(token: string | null) {
+  const changed = token !== getToken()
   memoryToken = token
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token)
@@ -109,6 +118,7 @@ export function setToken(token: string | null) {
   } catch {
     /* storage blocked: stay signed in for this tab only */
   }
+  if (changed) tokenListeners.forEach((fn) => fn())
 }
 
 /** Called when the session can't be renewed (signed out elsewhere, disabled, expired). */
@@ -155,7 +165,7 @@ async function send(path: string, init: RequestInit, token: string | null): Prom
 }
 
 /** True when the access token is unreadable or expires within 30 s (the payload's `exp` claim). */
-function expiresSoon(token: string): boolean {
+export function expiresSoon(token: string): boolean {
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number }
     return !payload.exp || payload.exp * 1000 - Date.now() < 30_000

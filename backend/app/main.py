@@ -16,7 +16,8 @@ from .config import get_settings
 from .database import SessionLocal, engine
 from .migrations import migration_heads
 from .models import Channel
-from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users
+from .realtime import hub
+from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users, ws
 from .services.media import get_media
 
 log = logging.getLogger("arenahub")
@@ -72,14 +73,51 @@ def check_database_revision(database_engine: Engine | None = None) -> None:
         )
 
 
+STATUS_POLL_SECONDS = 2
+
+
+async def publish_status_changes(statuses: dict, last: dict[str, tuple[bool, int]]) -> dict[str, tuple[bool, int]]:
+    """Publish a "status" event for every stream whose live flag or viewer count changed."""
+    now = {path: (st.live, st.viewers) for path, st in statuses.items() if path.startswith("live/")}
+    changed = {p for p in now.keys() | last.keys() if now.get(p, (False, 0)) != last.get(p, (False, 0))}
+    for path in sorted(changed):
+        await hub.publish(f"channel:{path[len('live/'):]}", "status")
+    if changed:
+        await hub.publish("channels", "status")
+    return now
+
+
+async def status_watch_loop() -> None:
+    """Turn MediaMTX status changes (live/offline, viewer counts) into push events.
+
+    One poll for the whole server replaces every viewer polling the API, and it only runs while
+    someone is subscribed to a stream.
+    """
+    last: dict[str, tuple[bool, int]] = {}
+    while True:
+        await asyncio.sleep(STATUS_POLL_SECONDS)
+        try:
+            if not hub.has_channel_subscribers():
+                last.clear()
+                continue
+            statuses = await get_media().all_statuses()
+            if statuses is None:
+                continue
+            last = await publish_status_changes(statuses, last)
+        except Exception:  # never let the loop die
+            log.exception("stream status watch failed")
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     if settings.env != "test" or engine.dialect.name != "sqlite":
         check_database_revision()
-    task = asyncio.create_task(resync_loop())
+    hub.bind_loop()
+    tasks = [asyncio.create_task(resync_loop()), asyncio.create_task(status_watch_loop())]
     yield
-    task.cancel()
+    for task in tasks:
+        task.cancel()
 
 
 def create_app() -> FastAPI:
@@ -98,7 +136,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth):
+    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws):
         app.include_router(r.router, prefix=API_PREFIX)
 
     @app.get(f"{API_PREFIX}/health", tags=["health"])

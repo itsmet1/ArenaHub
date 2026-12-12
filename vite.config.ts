@@ -13,6 +13,7 @@ export default defineConfig({
   server: {
     // FastAPI backend (backend/README.md). Same-origin in dev, so no CORS setup needed.
     // Override the target with ARENAHUB_API, e.g. ARENAHUB_API=http://127.0.0.1:8010 pnpm dev
-    proxy: { '/api': env.ARENAHUB_API ?? 'http://127.0.0.1:8000' },
+    // ws: true forwards the live-update socket (/api/v1/ws) too.
+    proxy: { '/api': { target: env.ARENAHUB_API ?? 'http://127.0.0.1:8000', ws: true } },
   },
 })

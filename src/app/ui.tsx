@@ -4,6 +4,10 @@ import { Bell, Check, Copy, Eye, EyeOff, LogOut, Menu, Users, X } from 'lucide-r
 import { cn } from '@/lib/utils'
 import { ROLE_LABEL, can, canBroadcast, notificationsApi, type Sport, type User } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { useLiveTopics, useRealtimeConnected } from '@/lib/realtime'
+
+/** How often pages still poll while live updates are connected (a safety net, not the main path). */
+export const LIVE_FALLBACK_MS = 30_000
 
 /* ---------------------------------------------------------------- app chrome */
 
@@ -21,22 +25,27 @@ function navLinks(user: User | null) {
 /** Fired after notifications are marked read so the bell updates immediately. */
 export const NOTIFICATIONS_CHANGED = 'arenahub:notifications'
 
-/** Unread notifications; refreshed on navigation and every 20 s while signed in. */
-function NotificationBell() {
+/** Unread notifications: pushed live, refreshed on navigation, polled only as a fallback. */
+function NotificationBell({ userId }: { userId: number }) {
   const { pathname } = useLocation()
   const [count, setCount] = useState(0)
+  const connected = useRealtimeConnected()
+  const seq = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++seq.current
+    notificationsApi.unreadCount().then((c) => mine === seq.current && setCount(c), () => {})
+  }, [])
+  useLiveTopics([`user:${userId}`], load)
   useEffect(() => {
-    let alive = true
-    const load = () => notificationsApi.unreadCount().then((c) => alive && setCount(c), () => {})
     load()
-    const t = setInterval(() => !document.hidden && load(), 20000)
+    const t = setInterval(() => !document.hidden && load(), connected ? LIVE_FALLBACK_MS * 4 : 20000)
     window.addEventListener(NOTIFICATIONS_CHANGED, load)
     return () => {
-      alive = false
+      seq.current++
       clearInterval(t)
       window.removeEventListener(NOTIFICATIONS_CHANGED, load)
     }
-  }, [pathname])
+  }, [pathname, load, connected])
   return (
     <Link
       to="/notifications"
@@ -81,7 +90,7 @@ export function AppNav() {
         <div className="flex items-center gap-3">
           {loading ? null : user ? (
             <>
-              <NotificationBell />
+              <NotificationBell key={user.id} userId={user.id} />
               <span className="hidden flex-col items-end leading-tight xl:flex">
                 <span className="text-sm font-semibold">{user.name}</span>
                 <span className="font-mono text-[10px] uppercase tracking-widest text-primary">{ROLE_LABEL[user.role]}</span>
@@ -401,27 +410,42 @@ export const SPORTS: { value: Sport; label: string }[] = [
 ]
 
 /** Poll an async loader on an interval; pauses while the tab is hidden. */
-export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] = []) {
+export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] = [], live: string[] = []) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const loadRef = useRef(load)
   loadRef.current = load
 
+  const loaded = useRef(false)
+  useEffect(() => {
+    loaded.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+
   const refresh = useCallback(async () => {
     try {
       setData(await loadRef.current())
+      loaded.current = true
       setError(null)
     } catch (e) {
       setError(e as Error)
     }
   }, [])
 
+  // With live topics and an open socket, changes arrive as events; polling slows to a safety net.
+  const connected = useRealtimeConnected()
+  const every = live.length && connected ? Math.max(ms, LIVE_FALLBACK_MS) : ms
+  useLiveTopics(live, refresh)
+
   useEffect(() => {
     let alive = true
     let timer: ReturnType<typeof setTimeout>
+    let first = true
     const tick = async () => {
-      if (!document.hidden) await refresh()
-      if (alive) timer = setTimeout(tick, ms)
+      // Don't refetch just because the interval changed; the data is still fresh.
+      if (!document.hidden && (!first || !loaded.current)) await refresh()
+      first = false
+      if (alive) timer = setTimeout(tick, every)
     }
     tick()
     return () => {
@@ -429,7 +453,7 @@ export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] =
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ms, refresh, ...deps])
+  }, [every, refresh, ...deps])
 
   return { data, error, refresh, setData }
 }

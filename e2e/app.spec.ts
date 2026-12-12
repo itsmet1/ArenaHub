@@ -71,6 +71,15 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   await hexa.getByRole('button', { name: 'Approve' }).click()
   await expect(hexa).toContainText(/approved/i)
 
+  // A spectator in another browser keeps the fixtures open; the result must reach them live
+  // (this page has no polling, so only the WebSocket can deliver it).
+  const spectator = await page.context().browser()!.newPage()
+  spectator.on('console', (m) => m.type() === 'error' && consoleErrors.push(`spectator: ${m.text()}`))
+  await spectator.goto('/tournaments/2?tab=fixtures')
+  const pending = spectator.locator('li', { hasText: 'Scheduled' })
+  await expect(pending.first()).toBeVisible()
+  const pendingBefore = await pending.count()
+
   await page.goto('/tournaments/2?tab=fixtures')
   await page
     .locator('li', { hasText: 'Scheduled' })
@@ -85,6 +94,8 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   await increase.nth(1).click()
   await match.getByRole('button', { name: 'Confirm result' }).click()
   await expect(match).toContainText('2–1')
+  await expect(pending).toHaveCount(pendingBefore - 1, { timeout: 5000 })
+  await spectator.close()
 
   await page.goto('/tournaments/new')
   await page.getByLabel('Name').fill('Freshers Futsal')

@@ -8,7 +8,7 @@ import { CopyField, ErrorBar, Page, Tag, formatDuration, timeAgo, useNow, usePol
 
 export function Watch() {
   const { slug = '' } = useParams()
-  const { data: channel, error } = usePoll(() => api.getChannel(slug), 3000, [slug])
+  const { data: channel, error } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
   const [recordings, setRecordings] = useState<Recording[] | null>(null)
   const [vod, setVod] = useState<Recording | null>(null)
   const now = useNow(1000)

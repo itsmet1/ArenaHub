@@ -111,7 +111,7 @@ function StudioAccess() {
 
 function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest; onIngest: (i: Ingest) => void }) {
   const nav = useNavigate()
-  const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug])
+  const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
   const [mode, setMode] = useState<Mode>('browser')
   const bc = useBroadcast(ingest)
   const now = useNow(1000)
