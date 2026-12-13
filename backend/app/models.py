@@ -4,7 +4,7 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -21,6 +21,23 @@ class Role(str, enum.Enum):
     player = "player"
     scorer = "scorer"
     viewer = "viewer"
+
+
+class OrganizationStatus(str, enum.Enum):
+    active = "active"
+    suspended = "suspended"
+
+
+class OrganizationMemberRole(str, enum.Enum):
+    admin = "admin"
+    manager = "manager"
+    staff = "staff"
+
+
+class OrganizationMemberStatus(str, enum.Enum):
+    active = "active"
+    invited = "invited"
+    suspended = "suspended"
 
 
 class TournamentFormat(str, enum.Enum):
@@ -59,6 +76,95 @@ class User(Base):
     role: Mapped[Role] = mapped_column(Enum(Role), default=Role.viewer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    organizations_owned: Mapped[list["Organization"]] = relationship(
+        back_populates="owner",
+        foreign_keys="Organization.owner_user_id",
+        passive_deletes="all",
+    )
+    organization_memberships: Mapped[list["OrganizationMember"]] = relationship(
+        back_populates="user",
+        foreign_keys="OrganizationMember.user_id",
+        passive_deletes="all",
+    )
+    organization_invitations_sent: Mapped[list["OrganizationMember"]] = relationship(
+        back_populates="invited_by",
+        foreign_keys="OrganizationMember.invited_by_user_id",
+        passive_deletes="all",
+    )
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(150))
+    slug: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    owner_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+    )
+    status: Mapped[OrganizationStatus] = mapped_column(
+        Enum(OrganizationStatus),
+        default=OrganizationStatus.active,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    owner: Mapped[User] = relationship(
+        back_populates="organizations_owned",
+        foreign_keys=[owner_user_id],
+    )
+    memberships: Mapped[list["OrganizationMember"]] = relationship(
+        back_populates="organization",
+        cascade="all, delete-orphan",
+    )
+
+
+class OrganizationMember(Base):
+    __tablename__ = "organization_members"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "user_id",
+            name="uq_organization_members_organization_user",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+    )
+    role: Mapped[OrganizationMemberRole] = mapped_column(
+        Enum(OrganizationMemberRole),
+        default=OrganizationMemberRole.staff,
+    )
+    status: Mapped[OrganizationMemberStatus] = mapped_column(
+        Enum(OrganizationMemberStatus),
+        default=OrganizationMemberStatus.invited,
+    )
+    invited_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    joined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    organization: Mapped[Organization] = relationship(back_populates="memberships")
+    user: Mapped[User] = relationship(
+        back_populates="organization_memberships",
+        foreign_keys=[user_id],
+    )
+    invited_by: Mapped[User | None] = relationship(
+        back_populates="organization_invitations_sent",
+        foreign_keys=[invited_by_user_id],
+    )
 
 
 class Tournament(Base):
