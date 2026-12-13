@@ -68,6 +68,14 @@ def add_membership(organization_id, member_id, role, member_status):
         db.commit()
 
 
+def invite_member(client, organization_id, headers, email, role="staff"):
+    return client.post(
+        f"{API}/organizations/{organization_id}/members",
+        json={"email": email, "role": role},
+        headers=headers,
+    )
+
+
 def test_organization_creation_links_owner():
     with TestSession() as db:
         owner = make_user(db, "owner")
@@ -626,3 +634,381 @@ def test_delete_returns_conflict_when_dependent_records_restrict_deletion(client
             db.execute(text("DROP TABLE organization_deletion_blockers"))
             db.commit()
             disable_sqlite_foreign_keys(db)
+
+
+def test_member_management_endpoints_require_authentication(client, users):
+    organization = create_organization(client, users["org"]).json()
+    invited = invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap1@t.dev",
+    ).json()
+
+    requests = (
+        ("get", f"{API}/organizations/{organization['id']}/members", None),
+        ("post", f"{API}/organizations/{organization['id']}/members", {"email": "cap2@t.dev", "role": "staff"}),
+        ("get", f"{API}/organizations/invitations", None),
+        ("post", f"{API}/organizations/invitations/{invited['id']}/accept", None),
+        ("post", f"{API}/organizations/invitations/{invited['id']}/reject", None),
+        ("patch", f"{API}/organizations/{organization['id']}/members/{invited['user_id']}", {"role": "manager"}),
+        ("delete", f"{API}/organizations/{organization['id']}/members/{invited['user_id']}", None),
+    )
+    for method, url, body in requests:
+        response = getattr(client, method)(url, json=body) if body is not None else getattr(client, method)(url)
+        assert response.status_code == 401
+
+
+def test_owner_active_admin_and_manager_can_list_members_but_staff_cannot(client, users):
+    organization = create_organization(client, users["org"]).json()
+    for number, role in (
+        (1, OrganizationMemberRole.admin),
+        (2, OrganizationMemberRole.manager),
+        (3, OrganizationMemberRole.staff),
+    ):
+        add_membership(
+            organization["id"],
+            user_id(client, users[f"cap{number}"]),
+            role,
+            OrganizationMemberStatus.active,
+        )
+
+    for who in ("org", "cap1", "cap2"):
+        response = client.get(
+            f"{API}/organizations/{organization['id']}/members",
+            headers=users[who],
+        )
+        assert response.status_code == 200
+        assert len(response.json()) == 3
+        assert all("password_hash" not in item for item in response.json())
+    assert client.get(
+        f"{API}/organizations/{organization['id']}/members",
+        headers=users["cap3"],
+    ).status_code == 403
+    assert client.get(
+        f"{API}/organizations/{organization['id']}/members",
+        headers=users["admin"],
+    ).status_code == 403
+
+
+def test_owner_and_active_admin_can_invite_but_manager_and_staff_cannot(client, users):
+    organization = create_organization(client, users["org"]).json()
+    for number, role in (
+        (1, OrganizationMemberRole.admin),
+        (2, OrganizationMemberRole.manager),
+        (3, OrganizationMemberRole.staff),
+    ):
+        add_membership(
+            organization["id"],
+            user_id(client, users[f"cap{number}"]),
+            role,
+            OrganizationMemberStatus.active,
+        )
+
+    owner_invite = invite_member(client, organization["id"], users["org"], "viewer@t.dev")
+    assert owner_invite.status_code == 201
+    assert owner_invite.json()["status"] == "invited"
+    assert owner_invite.json()["role"] == "staff"
+    assert owner_invite.json()["joined_at"] is None
+    assert owner_invite.json()["email"] == "viewer@t.dev"
+
+    admin_invite = invite_member(client, organization["id"], users["cap1"], "scorer@t.dev", "manager")
+    assert admin_invite.status_code == 201
+    assert admin_invite.json()["role"] == "manager"
+    assert admin_invite.json()["status"] == "invited"
+
+    for who in ("cap2", "cap3", "admin"):
+        response = invite_member(
+            client,
+            organization["id"],
+            users[who],
+            "scorer2@t.dev",
+        )
+        assert response.status_code == 403
+
+    assert client.get(f"{API}/auth/me", headers=users["viewer"]).json()["role"] == "viewer"
+    assert client.get(f"{API}/auth/me", headers=users["scorer"]).json()["role"] == "scorer"
+
+
+def test_inactive_admin_memberships_do_not_grant_member_management(client, users):
+    organization = create_organization(client, users["org"]).json()
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap1"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.invited,
+    )
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap2"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.suspended,
+    )
+
+    for who in ("cap1", "cap2"):
+        assert client.get(
+            f"{API}/organizations/{organization['id']}/members",
+            headers=users[who],
+        ).status_code == 403
+        assert invite_member(
+            client,
+            organization["id"],
+            users[who],
+            "scorer2@t.dev",
+        ).status_code == 403
+
+
+def test_invitation_rejects_unknown_owner_and_duplicate_users(client, users):
+    organization = create_organization(client, users["org"]).json()
+    assert invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "missing@t.dev",
+    ).status_code == 404
+    assert invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "org@t.dev",
+    ).status_code == 400
+
+    first = invite_member(client, organization["id"], users["org"], "cap1@t.dev")
+    assert first.status_code == 201
+    assert invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap1@t.dev",
+        "manager",
+    ).status_code == 409
+
+
+def test_current_user_sees_only_their_pending_invitations(client, users):
+    organization = create_organization(client, users["org"]).json()
+    invite_member(client, organization["id"], users["org"], "cap1@t.dev", "admin")
+    invite_member(client, organization["id"], users["org"], "cap2@t.dev", "manager")
+
+    response = client.get(f"{API}/organizations/invitations", headers=users["cap1"])
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    invitation = response.json()[0]
+    assert invitation["organization_id"] == organization["id"]
+    assert invitation["organization_name"] == organization["name"]
+    assert invitation["role"] == "admin"
+    assert invitation["inviter"]["id"] == user_id(client, users["org"])
+    assert invitation["created_at"]
+    assert client.get(f"{API}/organizations/invitations", headers=users["cap2"]).json()[0]["role"] == "manager"
+    assert client.get(f"{API}/organizations/invitations", headers=users["viewer"]).json() == []
+
+
+def test_invitation_acceptance_is_recipient_only_and_one_time(client, users):
+    organization = create_organization(client, users["org"]).json()
+    invitation = invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap1@t.dev",
+        "manager",
+    ).json()
+
+    assert client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap2"],
+    ).status_code == 404
+    accepted = client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap1"],
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "active"
+    assert accepted.json()["role"] == "manager"
+    assert accepted.json()["joined_at"]
+    assert client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap1"],
+    ).status_code == 409
+
+
+def test_invitation_rejection_is_recipient_only_and_removes_pending_membership(client, users):
+    organization = create_organization(client, users["org"]).json()
+    invitation = invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap1@t.dev",
+    ).json()
+    invitation_url = f"{API}/organizations/invitations/{invitation['id']}/reject"
+
+    assert client.post(invitation_url, headers=users["cap2"]).status_code == 404
+    assert client.post(invitation_url, headers=users["cap1"]).status_code == 204
+    assert client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap1"],
+    ).status_code == 404
+    assert client.get(f"{API}/organizations/invitations", headers=users["cap1"]).json() == []
+
+
+def test_owner_alone_can_update_active_member_roles(client, users):
+    organization = create_organization(client, users["org"]).json()
+    member_id = user_id(client, users["cap1"])
+    add_membership(
+        organization["id"],
+        member_id,
+        OrganizationMemberRole.staff,
+        OrganizationMemberStatus.active,
+    )
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap2"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+
+    url = f"{API}/organizations/{organization['id']}/members/{member_id}"
+    assert client.patch(url, json={"role": "manager"}, headers=users["cap2"]).status_code == 403
+    updated = client.patch(url, json={"role": "admin"}, headers=users["org"])
+    assert updated.status_code == 200
+    assert updated.json()["role"] == "admin"
+    assert client.get(f"{API}/auth/me", headers=users["cap1"]).json()["role"] == "captain"
+
+
+def test_role_update_rejects_owner_nonactive_and_wrong_organization_members(client, users):
+    organization = create_organization(client, users["org"]).json()
+    other_organization = create_organization(client, users["org2"]).json()
+    owner_id = user_id(client, users["org"])
+    invited_id = user_id(client, users["cap1"])
+    add_membership(
+        organization["id"],
+        invited_id,
+        OrganizationMemberRole.staff,
+        OrganizationMemberStatus.invited,
+    )
+
+    owner_url = f"{API}/organizations/{organization['id']}/members/{owner_id}"
+    assert client.patch(
+        owner_url,
+        json={"role": "staff"},
+        headers=users["org"],
+    ).status_code == 400
+    invited_url = f"{API}/organizations/{organization['id']}/members/{invited_id}"
+    assert client.patch(
+        invited_url,
+        json={"role": "manager"},
+        headers=users["org"],
+    ).status_code == 409
+    wrong_org_url = f"{API}/organizations/{other_organization['id']}/members/{invited_id}"
+    assert client.patch(
+        wrong_org_url,
+        json={"role": "manager"},
+        headers=users["org2"],
+    ).status_code == 404
+    assert client.patch(
+        f"{API}/organizations/{organization['id']}/members/{invited_id}",
+        json={"role": "owner"},
+        headers=users["org"],
+    ).status_code == 422
+
+
+def test_owner_and_admin_can_remove_members_but_admin_cannot_remove_admin(client, users):
+    organization = create_organization(client, users["org"]).json()
+    staff_id = user_id(client, users["cap1"])
+    admin_id = user_id(client, users["cap2"])
+    another_admin_id = user_id(client, users["cap3"])
+    add_membership(
+        organization["id"],
+        staff_id,
+        OrganizationMemberRole.staff,
+        OrganizationMemberStatus.active,
+    )
+    add_membership(
+        organization["id"],
+        admin_id,
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+    add_membership(
+        organization["id"],
+        another_admin_id,
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+
+    staff_url = f"{API}/organizations/{organization['id']}/members/{staff_id}"
+    assert client.delete(staff_url, headers=users["cap2"]).status_code == 204
+    assert client.delete(staff_url, headers=users["org"]).status_code == 404
+    another_admin_url = f"{API}/organizations/{organization['id']}/members/{another_admin_id}"
+    assert client.delete(another_admin_url, headers=users["cap2"]).status_code == 403
+    own_admin_url = f"{API}/organizations/{organization['id']}/members/{admin_id}"
+    assert client.delete(own_admin_url, headers=users["cap2"]).status_code == 204
+    assert client.delete(another_admin_url, headers=users["org"]).status_code == 204
+
+
+def test_member_removal_rejects_owner_unknown_member_and_non_admin_actor(client, users):
+    organization = create_organization(client, users["org"]).json()
+    manager_id = user_id(client, users["cap1"])
+    add_membership(
+        organization["id"],
+        manager_id,
+        OrganizationMemberRole.manager,
+        OrganizationMemberStatus.active,
+    )
+
+    owner_url = f"{API}/organizations/{organization['id']}/members/{user_id(client, users['org'])}"
+    assert client.delete(owner_url, headers=users["org"]).status_code == 400
+    assert client.delete(
+        f"{API}/organizations/{organization['id']}/members/99999",
+        headers=users["org"],
+    ).status_code == 404
+    assert client.delete(
+        f"{API}/organizations/{organization['id']}/members/{manager_id}",
+        headers=users["cap1"],
+    ).status_code == 403
+
+
+def test_suspended_organizations_reject_member_management_and_invitation_actions(client, users):
+    organization = create_organization(client, users["org"]).json()
+    invitation = invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap1@t.dev",
+    ).json()
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap2"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+    with TestSession() as db:
+        stored = db.get(Organization, organization["id"])
+        stored.status = OrganizationStatus.suspended
+        db.commit()
+
+    assert client.get(
+        f"{API}/organizations/{organization['id']}/members",
+        headers=users["org"],
+    ).status_code == 404
+    assert invite_member(
+        client,
+        organization["id"],
+        users["org"],
+        "cap3@t.dev",
+    ).status_code == 404
+    assert client.patch(
+        f"{API}/organizations/{organization['id']}/members/{user_id(client, users['cap2'])}",
+        json={"role": "manager"},
+        headers=users["org"],
+    ).status_code == 404
+    assert client.delete(
+        f"{API}/organizations/{organization['id']}/members/{user_id(client, users['cap2'])}",
+        headers=users["org"],
+    ).status_code == 404
+    assert client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap1"],
+    ).status_code == 404
+    assert client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/reject",
+        headers=users["cap1"],
+    ).status_code == 404

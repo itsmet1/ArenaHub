@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from .models import (
     MatchStatus,
+    OrganizationMemberRole,
+    OrganizationMemberStatus,
     OrganizationStatus,
     Role,
     TeamStatus,
@@ -131,6 +133,39 @@ class OrganizationOut(ORM):
     logo_url: str | None
     owner_user_id: int
     status: OrganizationStatus
+    created_at: datetime
+
+
+class OrganizationMemberInviteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+    role: OrganizationMemberRole
+
+
+class OrganizationMemberRoleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: OrganizationMemberRole
+
+
+class OrganizationMemberOut(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    username: str
+    email: EmailStr
+    role: OrganizationMemberRole
+    status: OrganizationMemberStatus
+    joined_at: datetime | None
+
+
+class OrganizationInvitationOut(BaseModel):
+    id: int
+    organization_id: int
+    organization_name: str
+    inviter: UserBrief | None
+    role: OrganizationMemberRole
     created_at: datetime
 
 
