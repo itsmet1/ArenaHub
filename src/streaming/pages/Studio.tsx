@@ -431,8 +431,8 @@ function EncoderPanel({
             <PhoneQr url={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} name={channel?.title ?? slug} />
             {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
               <p className="text-xs text-primary">
-                This address only works on this computer. To stream from a phone, start the API with its public
-                addresses set to this computer's network IP (see backend/README.md).
+                This address only works on this computer. To stream from a phone, open this page using the
+                computer's network address (e.g. http://192.168.x.x:3000) and this address will follow it.
               </p>
             ) : null}
           </Block>

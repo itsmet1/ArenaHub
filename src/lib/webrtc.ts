@@ -2,6 +2,7 @@
 // Both use non-trickle ICE: gather candidates first, then exchange one offer/answer.
 
 const ICE_GATHER_TIMEOUT = 2500
+const SIGNALLING_TIMEOUT = 10_000
 
 function waitForIce(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve()
@@ -38,11 +39,20 @@ async function exchange(pc: RTCPeerConnection, url: string, headers: Record<stri
   const offer = await pc.createOffer()
   await pc.setLocalDescription(offer)
   await waitForIce(pc)
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/sdp', ...headers },
-    body: pc.localDescription!.sdp,
-  })
+  // An unreachable media server (wrong address, server not running) would otherwise leave the
+  // request, and the page, waiting forever.
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp', ...headers },
+      body: pc.localDescription!.sdp,
+      signal: AbortSignal.timeout(SIGNALLING_TIMEOUT),
+    })
+  } catch {
+    const host = new URL(url, globalThis.location?.href).host
+    throw new Error(`Can't reach the media server (${host}). Check that MediaMTX is running and reachable from this device.`)
+  }
   if (!res.ok) {
     const err = new Error(
       res.status === 401 ? 'Stream key rejected' : res.status === 404 ? 'Stream is not live' : `Media server error ${res.status}`,

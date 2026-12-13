@@ -18,6 +18,10 @@ const env = {
   ARENAHUB_ENV: 'development',
   ARENAHUB_MAIL_OUTBOX: outbox,
   ARENAHUB_APP_BASE_URL: 'http://localhost:3100',
+  // Never touch a developer's running MediaMTX: the test API would push its throwaway channels into
+  // it. Port 9 (discard) has nothing listening, so the API simply sees the media server as down.
+  ARENAHUB_MEDIAMTX_API_URL: 'http://127.0.0.1:9',
+  ARENAHUB_MEDIAMTX_PLAYBACK_URL: 'http://127.0.0.1:9',
 }
 
 rmSync(db, { force: true })

@@ -1,7 +1,7 @@
 from typing import List, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -131,12 +131,30 @@ def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None
     )
 
 
-def ingest_for(ch: Channel, s: Settings) -> IngestOut:
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def reachable_url(url: str, request: Request | None) -> str:
+    """RTMP/SRT go straight to MediaMTX, so they need an address the encoder can reach. If they are
+    left at the default (localhost) but the site was opened at another address (a phone on
+    http://10.99.57.44:3000), use that host: it changes with every network, so no fixed IP to keep
+    up to date. A configured public host is always kept as it is."""
+    parts = urlsplit(url)
+    if request is None or parts.hostname not in LOCAL_HOSTS:
+        return url
+    visitor = request.url.hostname  # from the Host header (kept by the Vite proxy and nginx)
+    if not visitor or visitor in LOCAL_HOSTS:
+        return url
+    host = f"[{visitor}]" if ":" in visitor else visitor
+    return parts._replace(netloc=f"{host}:{parts.port}" if parts.port else host).geturl()
+
+
+def ingest_for(ch: Channel, s: Settings, request: Request | None = None) -> IngestOut:
     return IngestOut(
         stream_key=ch.stream_key,
-        rtmp_server=s.public_rtmp_url,
+        rtmp_server=reachable_url(s.public_rtmp_url, request),
         rtmp_stream_key=f"{ch.slug}?key={ch.stream_key}",
-        srt_url=f"{s.public_srt_host}?streamid=publish:{ch.media_path}:{WHIP_USER}:{ch.stream_key}",
+        srt_url=f"{reachable_url(s.public_srt_host, request)}?streamid=publish:{ch.media_path}:{WHIP_USER}:{ch.stream_key}",
         whip_url=f"{s.public_webrtc_url}/{ch.media_path}/whip",
         whip_username=WHIP_USER,
         whip_password=ch.stream_key,
@@ -194,6 +212,7 @@ async def list_channels(
 @router.post("", response_model=ChannelCreated, status_code=status.HTTP_201_CREATED)
 async def create_channel(
     body: ChannelCreate,
+    request: Request,
     db: Session = Depends(get_db),
     media: MediaClient = Depends(get_media),
     s: Settings = Depends(get_settings),
@@ -215,7 +234,7 @@ async def create_channel(
     db.commit()
     await media.set_recording(ch.media_path, ch.record)
     st = await media.path_status(ch.media_path)
-    return ChannelCreated(channel=to_out(ch, st, s, user), ingest=ingest_for(ch, s))
+    return ChannelCreated(channel=to_out(ch, st, s, user), ingest=ingest_for(ch, s, request))
 
 
 @router.get("/linkable-matches", response_model=List[MatchLink])
@@ -292,12 +311,13 @@ async def delete_channel(
 
 
 @router.get("/{slug}/ingest", response_model=IngestOut)
-def read_ingest(ch: Channel = Depends(owned_channel), s: Settings = Depends(get_settings)):
-    return ingest_for(ch, s)
+def read_ingest(request: Request, ch: Channel = Depends(owned_channel), s: Settings = Depends(get_settings)):
+    return ingest_for(ch, s, request)
 
 
 @router.post("/{slug}/rotate-key", response_model=IngestOut)
 def rotate_key(
+    request: Request,
     ch: Channel = Depends(owned_channel),
     db: Session = Depends(get_db),
     s: Settings = Depends(get_settings),
@@ -306,7 +326,7 @@ def rotate_key(
     ch.stream_key = new_stream_key()
     ch.updated_at = utcnow()
     db.commit()
-    return ingest_for(ch, s)
+    return ingest_for(ch, s, request)
 
 
 @router.get("/{slug}/recordings", response_model=List[Recording])
