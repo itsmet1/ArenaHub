@@ -1,10 +1,18 @@
 """Request and response shapes (Pydantic). Validation happens here."""
+import re
 from datetime import datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from .models import MatchStatus, Role, TeamStatus, TournamentFormat, TournamentStatus
+from .models import (
+    MatchStatus,
+    OrganizationStatus,
+    Role,
+    TeamStatus,
+    TournamentFormat,
+    TournamentStatus,
+)
 
 
 class ORM(BaseModel):
@@ -49,6 +57,81 @@ class TokenOut(BaseModel):
 
 class RoleUpdate(BaseModel):
     role: Role
+
+
+# ---------- Organizations ----------
+class OrganizationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=150)
+    slug: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+    logo_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Name can't be empty")
+        return name
+
+    @field_validator("slug")
+    @classmethod
+    def validate_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            raise ValueError("Slug may contain lowercase letters, numbers, and single hyphens")
+        return slug
+
+
+class OrganizationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    slug: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=2000)
+    logo_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name", "slug")
+    @classmethod
+    def reject_null_required_values(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("can't be empty")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        name = value.strip()
+        if not name:
+            raise ValueError("Name can't be empty")
+        return name
+
+    @field_validator("slug")
+    @classmethod
+    def validate_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        slug = value.strip().lower()
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            raise ValueError("Slug may contain lowercase letters, numbers, and single hyphens")
+        return slug
+
+
+class OrganizationOut(ORM):
+    id: int
+    name: str
+    slug: str
+    description: str | None
+    logo_url: str | None
+    owner_user_id: int
+    status: OrganizationStatus
+    created_at: datetime
 
 
 # ---------- Tournaments ----------
