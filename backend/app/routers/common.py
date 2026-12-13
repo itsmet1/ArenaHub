@@ -1,9 +1,44 @@
 """Small helpers shared by the routers."""
-from fastapi import HTTPException
-from sqlalchemy.orm import Session
+from enum import Enum
 
-from ..models import Role, TeamStatus, Tournament, User
+from fastapi import HTTPException
+from sqlalchemy.orm import Session, object_session
+
+from ..models import (
+    Organization,
+    OrganizationMemberRole,
+    OrganizationStatus,
+    Role,
+    TeamStatus,
+    Tournament,
+    User,
+)
 from ..schemas import TournamentOut
+from .organization_common import has_active_organization_role, is_organization_owner
+
+
+class TournamentCapability(str, Enum):
+    manage_settings = "manage_settings"
+    manage_registrations = "manage_registrations"
+    manage_fixtures = "manage_fixtures"
+    view_management = "view_management"
+    override_scores = "override_scores"
+
+
+_ORGANIZATION_ROLE_CAPABILITIES = {
+    TournamentCapability.manage_settings: (OrganizationMemberRole.admin,),
+    TournamentCapability.manage_registrations: (
+        OrganizationMemberRole.admin,
+        OrganizationMemberRole.manager,
+    ),
+    TournamentCapability.manage_fixtures: (OrganizationMemberRole.admin,),
+    TournamentCapability.view_management: (
+        OrganizationMemberRole.admin,
+        OrganizationMemberRole.manager,
+        OrganizationMemberRole.staff,
+    ),
+    TournamentCapability.override_scores: (OrganizationMemberRole.admin,),
+}
 
 
 def get_tournament_or_404(db: Session, tournament_id: int) -> Tournament:
@@ -13,15 +48,56 @@ def get_tournament_or_404(db: Session, tournament_id: int) -> Tournament:
     return t
 
 
-def is_owner(user: User | None, tournament: Tournament | None) -> bool:
-    """The organizer who created the tournament, or any admin."""
-    return tournament is not None and user is not None and (
-        user.role == Role.admin or user.id == tournament.organizer_id
+def has_tournament_permission(
+    db: Session | None,
+    user: User | None,
+    tournament: Tournament | None,
+    capability: TournamentCapability,
+) -> bool:
+    if user is None or tournament is None:
+        return False
+    if user.role == Role.admin or tournament.owner_user_id == user.id:
+        return True
+    if tournament.owner_organization_id is None or db is None:
+        return False
+
+    organization = db.get(Organization, tournament.owner_organization_id)
+    if organization is None or organization.status != OrganizationStatus.active:
+        return False
+    if is_organization_owner(user, organization):
+        return True
+
+    roles = _ORGANIZATION_ROLE_CAPABILITIES[capability]
+    return bool(roles) and has_active_organization_role(
+        db,
+        user,
+        organization,
+        roles,
     )
 
 
-def require_owner(user: User, tournament: Tournament) -> None:
-    if not is_owner(user, tournament):
+def is_owner(
+    user: User | None,
+    tournament: Tournament | None,
+    db: Session | None = None,
+) -> bool:
+    """True for an individual/org owner, an active organization admin, or a platform admin."""
+    if db is None and tournament is not None:
+        db = object_session(tournament)
+    return has_tournament_permission(
+        db,
+        user,
+        tournament,
+        TournamentCapability.manage_settings,
+    )
+
+
+def require_owner(
+    user: User,
+    tournament: Tournament,
+    db: Session | None = None,
+) -> None:
+    if not is_owner(user, tournament, db):
         raise HTTPException(403, "Only this tournament's organizer can do this")
 
 

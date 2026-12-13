@@ -4,7 +4,18 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    event,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -92,6 +103,16 @@ class User(Base):
         foreign_keys="OrganizationMember.invited_by_user_id",
         passive_deletes="all",
     )
+    tournaments_created: Mapped[list["Tournament"]] = relationship(
+        back_populates="organizer",
+        foreign_keys="Tournament.organizer_id",
+        passive_deletes="all",
+    )
+    tournaments_owned: Mapped[list["Tournament"]] = relationship(
+        back_populates="owner_user",
+        foreign_keys="Tournament.owner_user_id",
+        passive_deletes="all",
+    )
 
 
 class Organization(Base):
@@ -119,6 +140,11 @@ class Organization(Base):
     memberships: Mapped[list["OrganizationMember"]] = relationship(
         back_populates="organization",
         cascade="all, delete-orphan",
+    )
+    tournaments: Mapped[list["Tournament"]] = relationship(
+        back_populates="owner_organization",
+        foreign_keys="Tournament.owner_organization_id",
+        passive_deletes="all",
     )
 
 
@@ -169,6 +195,13 @@ class OrganizationMember(Base):
 
 class Tournament(Base):
     __tablename__ = "tournaments"
+    __table_args__ = (
+        CheckConstraint(
+            "(owner_user_id IS NOT NULL AND owner_organization_id IS NULL) OR "
+            "(owner_user_id IS NULL AND owner_organization_id IS NOT NULL)",
+            name="ck_tournaments_exactly_one_owner",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(150))
@@ -189,12 +222,33 @@ class Tournament(Base):
     points_draw: Mapped[int] = mapped_column(Integer, default=1)
     points_loss: Mapped[int] = mapped_column(Integer, default=0)
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    owner_organization_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     champion_team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", use_alter=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    organizer: Mapped[User] = relationship(foreign_keys=[organizer_id])
+    organizer: Mapped[User] = relationship(
+        back_populates="tournaments_created",
+        foreign_keys=[organizer_id],
+    )
+    owner_user: Mapped[User | None] = relationship(
+        back_populates="tournaments_owned",
+        foreign_keys=[owner_user_id],
+    )
+    owner_organization: Mapped[Organization | None] = relationship(
+        back_populates="tournaments",
+        foreign_keys=[owner_organization_id],
+    )
     teams: Mapped[list["Team"]] = relationship(
         back_populates="tournament",
         foreign_keys="Team.tournament_id",
@@ -203,6 +257,18 @@ class Tournament(Base):
     matches: Mapped[list["Match"]] = relationship(
         back_populates="tournament", cascade="all, delete-orphan"
     )
+
+
+@event.listens_for(Tournament, "before_insert")
+def _default_individual_tournament_owner(_mapper, _connection, tournament: Tournament) -> None:
+    """Keep legacy individual-tournament creators compatible with the owner constraint."""
+    if (
+        tournament.owner_user_id is None
+        and tournament.owner_organization_id is None
+        and tournament.owner_user is None
+        and tournament.owner_organization is None
+    ):
+        tournament.owner_user_id = tournament.organizer_id
 
 
 class Team(Base):

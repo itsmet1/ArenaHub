@@ -1,4 +1,72 @@
-from conftest import create_tournament, players
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from app.models import (
+    Organization,
+    OrganizationMember,
+    OrganizationMemberRole,
+    OrganizationMemberStatus,
+    OrganizationStatus,
+    Role,
+    Tournament,
+    TournamentFormat,
+    User,
+)
+from app.routers.common import (
+    TournamentCapability,
+    has_tournament_permission,
+    is_owner,
+    require_owner,
+)
+from conftest import TestSession, create_tournament, players
+
+
+def create_organization_tournament(db, owner_name, creator_name=None):
+    owner = db.scalar(select(User).where(User.username == owner_name))
+    creator = db.scalar(
+        select(User).where(User.username == (creator_name or owner_name))
+    )
+    organization = Organization(
+        name="Authorization Org",
+        slug=f"authorization-org-{owner.id}",
+        owner=owner,
+        status=OrganizationStatus.active,
+    )
+    db.add(organization)
+    db.flush()
+    tournament = Tournament(
+        name="Authorization Cup",
+        sport="football",
+        format=TournamentFormat.league,
+        organizer=creator,
+        owner_organization=organization,
+    )
+    db.add(tournament)
+    db.commit()
+    return organization, tournament
+
+
+def add_organization_member(db, organization, username, role, member_status):
+    member = OrganizationMember(
+        organization=organization,
+        user_id=db.scalar(select(User.id).where(User.username == username)),
+        role=role,
+        status=member_status,
+    )
+    db.add(member)
+    db.flush()
+    return member
+
+
+def assert_capabilities(db, user, tournament, expected):
+    for capability in TournamentCapability:
+        assert has_tournament_permission(
+            db,
+            user,
+            tournament,
+            capability,
+        ) is (capability in expected)
 
 
 def test_register_login_and_me(client):
@@ -68,6 +136,183 @@ def test_other_organizer_cannot_manage_my_tournament(client, users):
     r = client.patch(f"/api/v1/tournaments/{t['id']}/status", json={"status": "registration_open"},
                      headers=users["admin"])
     assert r.status_code == 200
+
+
+def test_individual_owner_has_all_tournament_capabilities(client, users):
+    created = create_tournament(client, users["org"])
+    with TestSession() as db:
+        tournament = db.get(Tournament, created["id"])
+        owner = db.scalar(select(User).where(User.username == "org"))
+
+        assert tournament.owner_user_id == owner.id
+        assert is_owner(owner, tournament)
+        require_owner(owner, tournament)
+        assert_capabilities(db, owner, tournament, set(TournamentCapability))
+
+
+def test_creator_does_not_keep_ownership_after_individual_transfer(users):
+    with TestSession() as db:
+        creator = db.scalar(select(User).where(User.username == "org"))
+        owner = db.scalar(select(User).where(User.username == "org2"))
+        tournament = Tournament(
+            name="Transferred Individual Cup",
+            sport="football",
+            format=TournamentFormat.league,
+            organizer=creator,
+            owner_user=owner,
+        )
+        db.add(tournament)
+        db.commit()
+
+        assert tournament.organizer_id == creator.id
+        assert tournament.owner_user_id == owner.id
+        assert not is_owner(creator, tournament)
+        assert is_owner(owner, tournament)
+        assert_capabilities(db, creator, tournament, set())
+        with pytest.raises(HTTPException) as error:
+            require_owner(creator, tournament)
+        assert error.value.status_code == 403
+        assert error.value.detail == "Only this tournament's organizer can do this"
+
+
+def test_organization_owner_has_all_tournament_capabilities(users):
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(
+            db,
+            "org",
+            creator_name="org2",
+        )
+        owner = db.scalar(select(User).where(User.username == "org"))
+
+        assert tournament.organizer.username == "org2"
+        assert tournament.owner_organization_id == organization.id
+        assert is_owner(owner, tournament)
+        assert_capabilities(db, owner, tournament, set(TournamentCapability))
+
+
+def test_active_organization_admin_has_all_tournament_capabilities(users):
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(db, "org")
+        admin = add_organization_member(
+            db,
+            organization,
+            "cap1",
+            OrganizationMemberRole.admin,
+            OrganizationMemberStatus.active,
+        ).user
+        assert_capabilities(db, admin, tournament, set(TournamentCapability))
+        assert is_owner(admin, tournament)
+
+
+def test_active_organization_manager_has_limited_capabilities(users):
+    allowed = {
+        TournamentCapability.manage_registrations,
+        TournamentCapability.view_management,
+    }
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(db, "org")
+        manager = add_organization_member(
+            db,
+            organization,
+            "cap2",
+            OrganizationMemberRole.manager,
+            OrganizationMemberStatus.active,
+        ).user
+        assert_capabilities(db, manager, tournament, allowed)
+        assert not is_owner(manager, tournament)
+
+
+def test_active_organization_staff_can_only_view_management_data(users):
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(db, "org")
+        staff = add_organization_member(
+            db,
+            organization,
+            "cap3",
+            OrganizationMemberRole.staff,
+            OrganizationMemberStatus.active,
+        ).user
+        assert_capabilities(
+            db,
+            staff,
+            tournament,
+            {TournamentCapability.view_management},
+        )
+        assert not is_owner(staff, tournament)
+
+
+def test_invited_and_suspended_members_get_no_tournament_capabilities(users):
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(db, "org")
+        for username, member_status in (
+            ("cap4", OrganizationMemberStatus.invited),
+            ("cap5", OrganizationMemberStatus.suspended),
+        ):
+            member = add_organization_member(
+                db,
+                organization,
+                username,
+                OrganizationMemberRole.admin,
+                member_status,
+            )
+            assert_capabilities(db, member.user, tournament, set())
+            assert not is_owner(member.user, tournament)
+
+
+def test_unrelated_global_organizer_gets_no_organization_capabilities(users):
+    with TestSession() as db:
+        _, tournament = create_organization_tournament(
+            db,
+            "org",
+            creator_name="org2",
+        )
+        unrelated_organizer = db.scalar(
+            select(User).where(User.username == "org2")
+        )
+        assert unrelated_organizer.role == Role.organizer
+        assert_capabilities(db, unrelated_organizer, tournament, set())
+
+
+def test_suspended_organization_grants_no_derived_capabilities(users):
+    with TestSession() as db:
+        organization, tournament = create_organization_tournament(db, "org")
+        admin = add_organization_member(
+            db,
+            organization,
+            "cap1",
+            OrganizationMemberRole.admin,
+            OrganizationMemberStatus.active,
+        ).user
+        organization.status = OrganizationStatus.suspended
+        db.commit()
+
+        assert_capabilities(db, admin, tournament, set())
+        assert not is_owner(admin, tournament)
+
+
+def test_platform_admin_retains_cross_tenant_owner_permissions(users):
+    with TestSession() as db:
+        _, tournament = create_organization_tournament(db, "org")
+        admin = db.scalar(select(User).where(User.username == "admin"))
+
+        assert is_owner(admin, tournament)
+        require_owner(admin, tournament)
+        assert_capabilities(db, admin, tournament, set(TournamentCapability))
+
+
+def test_scorer_role_does_not_grant_tournament_owner_score_override(client, users):
+    created = create_tournament(client, users["org"])
+    with TestSession() as db:
+        tournament = db.get(Tournament, created["id"])
+        scorer = db.scalar(select(User).where(User.username == "scorer"))
+
+        assert scorer.role == Role.scorer
+        assert not has_tournament_permission(
+            db,
+            scorer,
+            tournament,
+            TournamentCapability.override_scores,
+        )
 
 
 def test_drafts_hidden_from_public(client, users):
