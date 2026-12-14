@@ -9,14 +9,14 @@ Three processes run in development:
 
 | Process | Port(s) | What it does |
 |---|---|---|
-| **Vite** (frontend) | 3000 | React app; proxies `/api` → 8000 |
+| **Vite** (frontend) | 3000 (`pnpm dev:https`: 3443) | React app; proxies `/api` → 8000 and `/media/{webrtc,hls,playback}` → MediaMTX |
 | **FastAPI** (this folder) | 8000 | Tournaments, teams, fixtures, results, users, notifications; streaming channels and the media server's auth hook |
 | **MediaMTX** (`media/`) | 1935 RTMP · 8890 SRT · 8889 WebRTC · 8888 HLS · 9996 replays · 9997 control API (localhost) | Receives, records and serves the video |
 
 ```
  OBS ──RTMP/SRT/WHIP──┐                              ┌──WebRTC (WHEP, <1 s)──► viewer
                       ├──► MediaMTX ──(record fMP4)──┤
- Browser ──WHIP───────┘        │                     └──LL-HLS (~2-3 s)──────► viewer
+ Browser ──WHIP───────┘        │                     └──HLS (~3-5 s)─────────► viewer
                                │ every publish/read
                                ▼
                    FastAPI POST /api/v1/media/auth  (checks the stream key)
@@ -55,13 +55,18 @@ Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 | Viewer | viewer@arenahub.dev |
 | Team Captain | cs@arenahub.dev (also mech, eee, civil, arts, business, law, medicine, nova, hexa, rift) |
 
+**More accounts for trying features by hand** (fresh captains without teams, players to invite, a second
+organizer/scorer/admin, viewers): `.venv/bin/python -m app.demo_users`. It never deletes anything, skips
+accounts that already exist, and can be run on a database you're using. Same password; the list is in
+`app/demo_users.py`.
+
 Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
 part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval).
 
 ### Roles
 
-Each user has one role. Sign-up offers only **Viewer** or **Team Captain**; an admin hands out Organizer and
-Scorer from the users API. Every check runs on the server (`app/security.py`, `app/routers/`).
+Each user has one role. Sign-up offers **Viewer**, **Player** or **Team Captain**; an admin hands out Organizer and
+Scorer on the Users page. Viewers who accept a team invitation become Players. Every check runs on the server (`app/security.py`, `app/routers/`).
 
 | Action | Admin | Organizer | Captain | Scorer | Viewer |
 |---|:-:|:-:|:-:|:-:|:-:|
@@ -110,7 +115,10 @@ pushes the per-channel recording settings back within ~10 s.
 |---|---|---|
 | Browser (WHIP) | Opus | WebRTC, < 1 s |
 | OBS WHIP | Opus | WebRTC, < 1 s |
-| OBS / phone RTMP | AAC | LL-HLS ~2–3 s (the player switches automatically, because browsers can't play AAC over WebRTC) |
+| OBS / phone RTMP | AAC | HLS ~3–5 s (the player switches automatically, because browsers can't play AAC over WebRTC) |
+
+HLS uses standard fMP4 segments rather than Low-Latency HLS: LL-HLS needs TLS on iPhones and breaks there when a
+phone or browser encoder's frame timing varies. WebRTC is the low-latency path; HLS is the one that plays everywhere.
 
 Viewers can toggle **Low latency / Stable** in the player at any time.
 
@@ -122,10 +130,11 @@ and at http://localhost:8000/docs.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in) |
+| GET | `/api/v1/channels` | public: live first, with viewer counts. `?mine=true`: your channels (signed in). `?tournament_id=`: streams of that tournament's fixtures |
+| GET | `/api/v1/channels/linkable-matches` | Organizer, Scorer or Admin: unplayed fixtures you may put on a stream |
 | POST | `/api/v1/channels` | Organizer, Scorer or Admin: you become the owner; returns ingest details |
 | GET | `/api/v1/channels/{slug}` | public: scoreboard, playback URLs, live status, owner, `can_manage` |
-| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag |
+| PATCH | `/api/v1/channels/{slug}` | owner or admin: title, scoreboard, record flag. `match_id` links a fixture (its organizer, assigned scorer or an admin; `null` unlinks): the overlay then shows its teams and, once confirmed, the official result |
 | DELETE | `/api/v1/channels/{slug}` | owner or admin |
 | GET | `/api/v1/channels/{slug}/ingest` | owner or admin: RTMP/SRT/WHIP URLs + stream key |
 | POST | `/api/v1/channels/{slug}/rotate-key` | owner or admin |
@@ -142,15 +151,20 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 | `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY` |
 | `ARENAHUB_DATABASE_URL` | `sqlite:///./arenahub.db` | PostgreSQL: `postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub` |
 | `ARENAHUB_SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
-| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `720` | How long a login lasts |
+| `ARENAHUB_ACCESS_TOKEN_MINUTES` | `15` | Access token lifetime; the browser renews it silently |
+| `ARENAHUB_REFRESH_TOKEN_DAYS` | `14` | How long a sign-in lasts without activity (httpOnly cookie, rotates on use) |
+| `ARENAHUB_APP_BASE_URL` | `http://localhost:3000` | Used to build password-reset links |
+| `ARENAHUB_PASSWORD_RESET_MINUTES` | `30` | Reset-link lifetime (single use) |
+| `ARENAHUB_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FROM` / `_STARTTLS` | unset | Email delivery. Unset: emails are written to the API log instead |
+| `ARENAHUB_MAIL_OUTBOX` | unset | Development: also append unsent emails to this file |
 | `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
 | `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
 | `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
 | `ARENAHUB_PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
 | `ARENAHUB_PUBLIC_SRT_HOST` | `srt://localhost:8890` | |
-| `ARENAHUB_PUBLIC_WEBRTC_URL` | `http://localhost:8889` | WHIP/WHEP base |
-| `ARENAHUB_PUBLIC_HLS_URL` | `http://localhost:8888` | |
-| `ARENAHUB_PUBLIC_PLAYBACK_URL` | `http://localhost:9996` | replay downloads |
+| `ARENAHUB_PUBLIC_WEBRTC_URL` | `/media/webrtc` | WHIP/WHEP base. Relative = served by the web app's origin (Vite proxy in dev, reverse proxy in production) |
+| `ARENAHUB_PUBLIC_HLS_URL` | `/media/hls` | |
+| `ARENAHUB_PUBLIC_PLAYBACK_URL` | `/media/playback` | replay downloads |
 
 ## Database migrations
 
@@ -178,14 +192,26 @@ ARENAHUB_TEST_POSTGRES_URL=postgresql+psycopg://postgres@127.0.0.1:5432/arenahub
 
 ## Testing from a phone
 
-To test from a phone on the same Wi-Fi, set the `PUBLIC_*` hosts to your laptop's LAN IP.
-Browsers only allow camera/screen capture on `https://` or `localhost`, so for phones as *broadcasters*
-use RTMP apps (e.g. Larix Broadcaster) or put the app behind HTTPS.
+Open `http://<laptop-ip>:3000` on a phone on the same Wi-Fi. Watching works as is: video goes through the
+app's own address (`/media/...`). Only RTMP/SRT need the LAN IP: start the API with
+`ARENAHUB_PUBLIC_RTMP_URL=rtmp://<laptop-ip>:1935/live` and `ARENAHUB_PUBLIC_SRT_HOST=srt://<laptop-ip>:8890`.
+
+### Broadcasting from a phone's browser (camera)
+
+Browsers only allow the camera on `https://` (or `localhost`), so run the frontend over HTTPS:
+
+```bash
+pnpm dev:https        # https://<laptop-ip>:3443, self-signed certificate
+```
+
+Open `https://<laptop-ip>:3443/studio/<channel>` on the phone, accept the certificate warning once
+("Advanced → Proceed"), then **Start camera → Go live**. Signalling goes through the app's address; the
+video itself flows over UDP 8189 straight to MediaMTX, so the laptop's firewall must allow it.
 
 ### Streaming from a phone with Larix Broadcaster (tested on Android)
 
-1. Start the API with the `PUBLIC_*` addresses set to the laptop's LAN IP, e.g.
-   `ARENAHUB_PUBLIC_RTMP_URL=rtmp://192.168.0.144:1935/live` (and the WEBRTC/HLS/PLAYBACK/SRT ones likewise).
+1. Start the API with the RTMP address set to the laptop's LAN IP, e.g.
+   `ARENAHUB_PUBLIC_RTMP_URL=rtmp://192.168.0.144:1935/live`.
 2. On the phone, open the studio (`http://<laptop-ip>:3000/studio/<channel>`) → **OBS / encoder** tab →
    copy **Full URL · phone apps** and paste it into Larix → Settings → Connections → URL.
    Only that connection should be ticked.
@@ -193,10 +219,32 @@ use RTMP apps (e.g. Larix Broadcaster) or put the app behind HTTPS.
    reach devices on your Wi-Fi (Settings → Apps → Larix Broadcaster → Permissions → *Nearby devices* /
    *Local network*). Without it Larix shows **"connection timeout"** even though the phone's browser can
    open the site, and nothing appears in the MediaMTX log.
-4. Larix sends AAC audio, so viewers automatically get the stable HLS mode (~2–3 s) to keep sound.
+4. Larix sends AAC audio, so viewers automatically get the stable HLS mode (~3–5 s) to keep sound.
+
+## Live updates (WebSocket)
+
+Pages refresh themselves when data changes instead of polling: `ws://<host>/api/v1/ws` (proxied by Vite in dev).
+Messages are JSON:
+
+| Client sends | Server replies |
+|---|---|
+| `{"action": "auth", "token": "<access token>"}` (optional, first) | `{"type": "authed", "signed_in": true}` |
+| `{"action": "subscribe", "topic": "tournament:3"}` | `{"type": "subscribed", …}` or `{"type": "error", …}` |
+| `{"action": "ping"}` | `{"type": "pong"}` |
+
+Topics: `user:<id>` (your notifications; needs `auth`), `tournament:<id>` (drafts: organizer/admin only),
+`channel:<slug>`, `channels`. Events are only `{"topic", "type": "changed" | "status"}`; the page then refetches
+through the REST API, so permissions live in one place. Commits are detected with SQLAlchemy session hooks
+(`app/realtime.py`); stream live/viewer changes come from one shared MediaMTX poll that runs only while someone
+watches. The hub is in-process: with several API servers, fan out through Redis pub/sub.
 
 ## Production notes
-- Put MediaMTX behind TLS (or a reverse proxy) for WebRTC/HLS; set `webrtcAdditionalHosts` to the public IP and
-  open UDP 8189.
-- Add a TURN server (`webrtcICEServers2`) for viewers behind strict NATs; the player falls back to HLS otherwise.
+- Reverse proxies must pass WebSocket upgrades for `/api/v1/ws` (nginx: `proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";`).
+- Serve everything from one HTTPS origin; the browser then never mixes http media into an https page.
+  A complete example is [`deploy/nginx.conf.example`](../deploy/nginx.conf.example) (app, API, WebSocket,
+  WHIP/WHEP, HLS and replays) with [`deploy/mediamtx.production.yml`](../deploy/mediamtx.production.yml).
+- WebRTC media doesn't go through nginx: open UDP 8189 and set `webrtcAdditionalHosts` to the server's public
+  IP/hostname. Add a TURN server (`webrtcICEServers2`, e.g. coturn) for viewers and phones behind strict NATs or
+  mobile networks; without it they fall back to HLS (viewers) or fail to publish (browser studio).
 - Never expose port 9997 (control API). It bypasses the auth hook by design.

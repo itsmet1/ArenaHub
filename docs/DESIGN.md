@@ -4,6 +4,9 @@ Material for the SE lab report. The diagrams are written in Mermaid, which GitHu
 
 ## 1. Entity relationship diagram
 
+> **Outdated.** This early ERD predates reusable teams, player accounts, streaming channels and login
+> sessions. The current ERD, full schema and architecture are in [architecture/](architecture/README.md).
+
 ```mermaid
 erDiagram
     USER ||--o{ TOURNAMENT : organizes

@@ -1,0 +1,67 @@
+# ArenaHub media server, production example (MediaMTX v1.22).
+# Differences from media/mediamtx.yml (development):
+#   - HTTP services (WebRTC signalling, HLS, replays) listen on localhost only; nginx serves them over
+#     HTTPS under the site's own origin (deploy/nginx.conf.example), so no CORS is needed.
+#   - RTMP / SRT stay public for encoders (OBS, phone apps). Use RTMPS if your encoders support it.
+#   - WebRTC media goes directly over UDP 8189: open it in the firewall and announce the public address.
+#   - A TURN server for viewers/broadcasters behind strict NATs or mobile networks.
+# Replace every <...> placeholder.
+
+logLevel: info
+
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8000/api/v1/media/auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+api: true
+apiAddress: 127.0.0.1:9997          # never expose: it bypasses the auth hook
+
+playback: true
+playbackAddress: 127.0.0.1:9996     # nginx: /media/playback/
+
+rtsp: false
+moq: false
+
+rtmp: true
+rtmpAddress: :1935
+# Optional RTMPS for encoders that support it:
+# rtmpEncryption: optional
+# rtmpsAddress: :1936
+# rtmpServerKey: /etc/letsencrypt/live/<domain>/privkey.pem
+# rtmpServerCert: /etc/letsencrypt/live/<domain>/fullchain.pem
+
+srt: true
+srtAddress: :8890
+
+hls: true
+hlsAddress: 127.0.0.1:8888          # nginx: /media/hls/
+hlsVariant: fmp4                    # plays everywhere incl. iPhone; WebRTC is the low-latency path
+hlsSegmentDuration: 1s
+
+webrtc: true
+webrtcAddress: 127.0.0.1:8889       # nginx: /media/webrtc/ (WHIP/WHEP signalling)
+webrtcLocalUDPAddress: :8189        # media; open UDP 8189
+webrtcAdditionalHosts: [<public-ip-or-hostname>]
+webrtcICEServers2:
+  - url: stun:<turn-host>:3478
+  - url: turn:<turn-host>:3478
+    username: <turn-user>
+    password: <turn-password>
+  # TURN over TLS helps on networks that block UDP:
+  # - url: turns:<turn-host>:5349
+  #   username: <turn-user>
+  #   password: <turn-password>
+
+pathDefaults:
+  record: false
+  recordPath: /var/lib/arenahub/recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 7d
+
+paths:
+  "~^live/[a-z0-9-]+$":
+    source: publisher

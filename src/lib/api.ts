@@ -1,5 +1,5 @@
 // Typed client for the ArenaHub API. In dev, Vite proxies /api to the FastAPI server.
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
+export const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 
 export type Sport = 'football' | 'cricket' | 'esports' | 'other'
 
@@ -16,6 +16,22 @@ export type Scoreboard = {
   home_score: number
   away_score: number
   clock: string
+  /** The score is the linked fixture's confirmed result (not typed in the studio). */
+  official: boolean
+}
+
+/** The fixture a stream shows. */
+export type MatchLink = {
+  id: number
+  tournament_id: number
+  tournament_name: string
+  round_name: string
+  home_team: string
+  away_team: string
+  status: Match['status']
+  scheduled_at: string | null
+  home_score: number | null
+  away_score: number | null
 }
 
 export type LiveStatus = {
@@ -41,6 +57,7 @@ export type Channel = {
   created_at: string
   last_live_at: string | null
   scoreboard: Scoreboard
+  match: MatchLink | null
   playback: { whep: string; hls: string }
   status: LiveStatus
 }
@@ -64,6 +81,7 @@ export type ChannelInput = {
   home_team?: string
   away_team?: string
   record?: boolean
+  match_id?: number | null
 }
 
 export type ChannelPatch = Partial<{
@@ -77,6 +95,7 @@ export type ChannelPatch = Partial<{
   clock_label: string
   scoreboard_visible: boolean
   record: boolean
+  match_id: number | null
 }>
 
 export class ApiError extends Error {
@@ -101,7 +120,16 @@ export function getToken(): string | null {
   }
 }
 
+const tokenListeners = new Set<() => void>()
+
+/** Run `fn` whenever the access token changes (sign-in, renewal, sign-out). Returns an unsubscribe. */
+export function onTokenChange(fn: () => void): () => void {
+  tokenListeners.add(fn)
+  return () => tokenListeners.delete(fn)
+}
+
 export function setToken(token: string | null) {
+  const changed = token !== getToken()
   memoryToken = token
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token)
@@ -109,27 +137,76 @@ export function setToken(token: string | null) {
   } catch {
     /* storage blocked: stay signed in for this tab only */
   }
+  if (changed) tokenListeners.forEach((fn) => fn())
 }
 
-/** Called when the server rejects our token (expired / account disabled). */
+/** Called when the session can't be renewed (signed out elsewhere, disabled, expired). */
 let onUnauthorized: () => void = () => {}
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+// Auth calls never trigger an automatic renewal (that would loop or hide a real failure).
+const NO_RENEW = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password']
+
+let renewing: Promise<string | null> | null = null
+
+/**
+ * Swap the httpOnly refresh cookie for a new access token. Concurrent callers share one request,
+ * so a burst of expired calls renews once. Resolves to null when the session is gone.
+ */
+export function renewSession(): Promise<string | null> {
+  renewing ??= (async () => {
+    try {
+      const res = await fetch(`${BASE}/api/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
+      if (!res.ok) return null
+      const body = (await res.json()) as { access_token: string }
+      setToken(body.access_token)
+      return body.access_token
+    } catch {
+      return null
+    } finally {
+      renewing = null
+    }
+  })()
+  return renewing
+}
+
+async function send(path: string, init: RequestInit, token: string | null): Promise<Response> {
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
-  const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  let res: Response
   try {
-    res = await fetch(`${BASE}/api/v1${path}`, { ...init, headers })
+    return await fetch(`${BASE}/api/v1${path}`, { ...init, headers, credentials: 'include' })
   } catch {
     throw new ApiError(0, 'Cannot reach the ArenaHub API. Is the backend running?')
   }
+}
+
+/** True when the access token is unreadable or expires within 30 s (the payload's `exp` claim). */
+export function expiresSoon(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number }
+    return !payload.exp || payload.exp * 1000 - Date.now() < 30_000
+  } catch {
+    return true
+  }
+}
+
+async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let token = getToken()
+  // Renew before the token runs out instead of letting the request fail with a 401 first.
+  if (token && !NO_RENEW.includes(path) && expiresSoon(token)) {
+    token = (await renewSession()) ?? token
+  }
+  let res = await send(path, init, token)
+  if (res.status === 401 && token && !NO_RENEW.includes(path)) {
+    // Access tokens are short-lived: renew once with the refresh cookie and retry.
+    const fresh = await renewSession()
+    if (fresh) res = await send(path, init, fresh)
+    else onUnauthorized()
+  }
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized()
     let msg = res.statusText
     try {
       const body = await res.json()
@@ -158,10 +235,20 @@ export const api = {
     req<TokenOut>('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   register: (body: RegisterInput) => req<TokenOut>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   me: () => req<User>('/auth/me'),
+  logout: () => req<void>('/auth/logout', { method: 'POST' }),
+  forgotPassword: (email: string) =>
+    req<{ detail: string }>('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, password: string) =>
+    req<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) }),
 
   // streaming
-  listChannels: (opts: { mine?: boolean } = {}) =>
-    req<{ items: Channel[] }>(`/channels${opts.mine ? '?mine=true' : ''}`).then((r) => r.items),
+  listChannels: (opts: { mine?: boolean; tournamentId?: number } = {}) => {
+    const q = new URLSearchParams()
+    if (opts.mine) q.set('mine', 'true')
+    if (opts.tournamentId != null) q.set('tournament_id', String(opts.tournamentId))
+    return req<{ items: Channel[] }>(`/channels${q.size ? `?${q}` : ''}`).then((r) => r.items)
+  },
+  linkableMatches: () => req<MatchLink[]>('/channels/linkable-matches'),
   getChannel: (slug: string) => req<Channel>(`/channels/${slug}`),
   createChannel: (body: ChannelInput) =>
     req<{ channel: Channel; ingest: Ingest }>('/channels', { method: 'POST', body: JSON.stringify(body) }),

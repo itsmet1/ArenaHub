@@ -213,6 +213,10 @@ class Channel(Base):
 
     stream_key: Mapped[str] = mapped_column(String(64), default=new_stream_key)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # The fixture being broadcast, if any: the overlay then shows its teams and official result.
+    match_id: Mapped[int | None] = mapped_column(
+        ForeignKey("matches.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     record: Mapped[bool] = mapped_column(Boolean, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -220,7 +224,38 @@ class Channel(Base):
     last_live_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     owner: Mapped[User] = relationship()
+    match: Mapped[Match | None] = relationship()
 
     @property
     def media_path(self) -> str:
         return f"live/{self.slug}"
+
+
+# ---------- Sessions and password resets ----------
+class RefreshToken(Base):
+    """One link in a login session's refresh chain. Only a hash of the token is stored."""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    family_id: Mapped[str] = mapped_column(String(32), index=True)  # all tokens of one sign-in
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # replaced by a newer token (still accepted briefly, for tabs refreshing at the same moment)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # session ended: logout, password reset, or a replayed token. Final.
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+

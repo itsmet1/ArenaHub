@@ -1,0 +1,182 @@
+# 2. Entity relationship diagram (ERD)
+
+All 9 tables of the ArenaHub database, with every column, key and relationship. Generated from the
+models in `backend/app/models.py` and checked against the real PostgreSQL schema ([schema.sql](schema.sql)).
+
+Notation (crow's foot): `||` exactly one, `o|` zero or one, `o{` zero or many. PK = primary key,
+FK = foreign key, UK = unique.
+
+```mermaid
+erDiagram
+    USERS ||--o{ TOURNAMENTS : "organizes"
+    USERS ||--o{ TEAMS : "captains"
+    USERS |o--o{ PLAYERS : "is account of"
+    USERS |o--o{ MATCHES : "scores (assigned)"
+    USERS ||--o{ NOTIFICATIONS : "receives"
+    USERS ||--o{ CHANNELS : "owns"
+    USERS ||--o{ REFRESH_TOKENS : "signs in with"
+    USERS ||--o{ PASSWORD_RESET_TOKENS : "resets with"
+
+    TOURNAMENTS |o--o{ TEAMS : "registers"
+    TOURNAMENTS ||--o{ MATCHES : "schedules"
+    TEAMS |o--o| TOURNAMENTS : "champion of"
+
+    TEAMS ||--o{ PLAYERS : "has squad"
+    TEAMS |o--o{ TEAMS : "registered copy of (source_team_id)"
+    TEAMS |o--o{ MATCHES : "home team"
+    TEAMS |o--o{ MATCHES : "away team"
+    TEAMS |o--o{ MATCHES : "winner"
+
+    MATCHES |o--o{ MATCHES : "winner advances to (next_match_id)"
+    MATCHES |o--o{ CHANNELS : "is streamed on"
+
+    USERS {
+        int id PK
+        varchar(100) name
+        varchar(30) username UK
+        varchar(255) email UK
+        varchar(255) password_hash "bcrypt"
+        enum role "admin | organizer | captain | player | scorer | viewer"
+        bool is_active
+        timestamptz created_at
+    }
+    TOURNAMENTS {
+        int id PK
+        varchar(150) name
+        varchar(50) sport "football, cricket, valorant ..."
+        varchar(20) category "sports | esports"
+        enum format "knockout | league"
+        enum status "draft | registration_open | registration_closed | in_progress | completed"
+        varchar(20) start_date "nullable"
+        varchar(20) end_date "nullable"
+        varchar(150) venue "nullable"
+        int max_teams
+        int min_squad
+        int max_squad
+        text rules "nullable"
+        int points_win
+        int points_draw
+        int points_loss
+        int organizer_id FK "-> users"
+        int champion_team_id FK "-> teams, nullable"
+        timestamptz created_at
+    }
+    TEAMS {
+        int id PK
+        int tournament_id FK "-> tournaments; NULL = reusable team"
+        int source_team_id FK "-> teams; the reusable team it was registered from"
+        varchar(100) name
+        int captain_id FK "-> users"
+        enum status "pending | approved | rejected | changes_requested"
+        text review_note "nullable"
+        timestamptz created_at
+    }
+    PLAYERS {
+        int id PK
+        int team_id FK "-> teams"
+        int user_id FK "-> users; NULL = name-only squad member"
+        varchar(100) name
+        int jersey_number "nullable"
+        varchar(50) position "nullable"
+        varchar(20) member_status "pending | accepted | declined"
+    }
+    MATCHES {
+        int id PK
+        int tournament_id FK "-> tournaments"
+        int round "1 = first round / matchday 1"
+        varchar(50) round_name
+        int position "order within the round"
+        int home_team_id FK "-> teams, NULL = TBD"
+        int away_team_id FK "-> teams, NULL = TBD"
+        int home_score "nullable"
+        int away_score "nullable"
+        int winner_team_id FK "-> teams, nullable"
+        enum status "scheduled | completed"
+        bool is_bye
+        varchar(30) scheduled_at "ISO 8601 with UTC offset"
+        varchar(150) venue "nullable"
+        int scorer_id FK "-> users, nullable"
+        int next_match_id FK "-> matches, knockout only"
+        varchar(4) next_slot "home | away"
+    }
+    NOTIFICATIONS {
+        int id PK
+        int user_id FK "-> users"
+        varchar(40) type "team_registered, result_available ..."
+        text message
+        varchar(200) link "nullable"
+        bool is_read
+        timestamptz created_at
+    }
+    CHANNELS {
+        int id PK
+        varchar(64) slug UK "media path live/{slug}"
+        varchar(120) title
+        varchar(20) sport
+        text description
+        varchar(40) home_team "overlay"
+        varchar(40) away_team "overlay"
+        int home_score "overlay"
+        int away_score "overlay"
+        varchar(20) clock_label "overlay"
+        bool scoreboard_visible
+        varchar(64) stream_key "secret"
+        int owner_id FK "-> users"
+        int match_id FK "-> matches, ON DELETE SET NULL"
+        bool record
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz last_live_at "nullable"
+    }
+    REFRESH_TOKENS {
+        int id PK
+        int user_id FK "-> users"
+        varchar(64) token_hash UK "SHA-256, never the token"
+        varchar(32) family_id "one sign-in"
+        timestamptz created_at
+        timestamptz expires_at
+        timestamptz rotated_at "nullable"
+        timestamptz revoked_at "nullable"
+    }
+    PASSWORD_RESET_TOKENS {
+        int id PK
+        int user_id FK "-> users"
+        varchar(64) token_hash UK
+        timestamptz created_at
+        timestamptz expires_at
+        timestamptz used_at "nullable"
+    }
+```
+
+## Reading the diagram
+
+- **Users and roles.** One `users` table for everyone; the `role` column decides what they may do
+  (permission rules are in [3-database-schema.md](3-database-schema.md#roles)).
+- **Reusable teams vs registrations.** A captain builds a team once (`tournament_id` NULL) and invites
+  players. Registering it for a tournament copies it into a new row with `tournament_id` set and
+  `source_team_id` pointing back, so each tournament keeps the squad as it was when registered.
+- **Players.** A squad member is either a linked account (`user_id`, invited by username and must
+  accept: `member_status`) or just a name typed by the captain (`user_id` NULL).
+- **Knockout brackets** are a linked list of matches: `next_match_id` + `next_slot` say where the winner
+  goes. League matches leave them NULL.
+- **Streaming.** A channel belongs to its owner and may show one match (`match_id`); its scoreboard
+  then follows that match.
+- **Sessions.** Tokens are stored only as hashes. All refresh tokens from one sign-in share a
+  `family_id`, so replaying an old token can end the whole session.
+
+## Simplified view (for slides)
+
+```mermaid
+erDiagram
+    USERS ||--o{ TOURNAMENTS : organizes
+    USERS ||--o{ TEAMS : captains
+    USERS |o--o{ PLAYERS : "plays as"
+    TOURNAMENTS |o--o{ TEAMS : registers
+    TEAMS ||--o{ PLAYERS : "squad"
+    TOURNAMENTS ||--o{ MATCHES : schedules
+    TEAMS |o--o{ MATCHES : "home / away / winner"
+    USERS |o--o{ MATCHES : "scores"
+    MATCHES |o--o{ CHANNELS : "streamed on"
+    USERS ||--o{ CHANNELS : owns
+    USERS ||--o{ NOTIFICATIONS : receives
+```

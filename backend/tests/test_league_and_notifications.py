@@ -82,7 +82,7 @@ def test_notifications_flow(client, users):
 
     # Time changed + scorer assigned
     scorer_id = client.get("/api/v1/users?role=scorer", headers=users["org"]).json()[0]["id"]
-    client.patch(f"/api/v1/matches/{match['id']}", json={"scheduled_at": "2027-01-05 15:00", "scorer_id": scorer_id},
+    client.patch(f"/api/v1/matches/{match['id']}", json={"scheduled_at": "2027-01-05T15:00+06:00", "scorer_id": scorer_id},
                  headers=users["org"])
     assert notes(client, users["cap1"])[0]["type"] == "time_changed"
     assert notes(client, users["scorer"])[0]["type"] == "scorer_assigned"

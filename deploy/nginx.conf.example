@@ -1,0 +1,66 @@
+# ArenaHub behind nginx with HTTPS: one origin for the app, the API, live updates and video.
+# Pair with deploy/mediamtx.production.yml. Replace <domain>. Start the API with e.g.
+#   ARENAHUB_ENV=production ARENAHUB_SECRET_KEY=<random 32+ chars>
+#   ARENAHUB_APP_BASE_URL=https://<domain> ARENAHUB_CORS_ORIGINS='["https://<domain>"]'
+#   ARENAHUB_PUBLIC_RTMP_URL=rtmp://<domain>:1935/live ARENAHUB_PUBLIC_SRT_HOST=srt://<domain>:8890
+# (the WebRTC / HLS / playback URLs keep their relative defaults: /media/...).
+# and run uvicorn with --proxy-headers --forwarded-allow-ips=127.0.0.1 so rate limits see real client IPs.
+
+server {
+    listen 80;
+    server_name <domain>;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name <domain>;
+
+    ssl_certificate     /etc/letsencrypt/live/<domain>/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/<domain>/privkey.pem;
+
+    # Built frontend (pnpm build -> dist/). Unknown paths fall back to the SPA.
+    root /srv/arenahub/dist;
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # API
+    location /api/ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Live updates (WebSocket)
+    location = /api/v1/ws {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 1h;
+    }
+
+    # MediaMTX. It answers with root-relative Locations (WHIP/WHEP sessions, HLS cookie check),
+    # so proxy_redirect keeps them under the prefix.
+    location /media/webrtc/ {
+        proxy_pass http://127.0.0.1:8889/;
+        proxy_redirect / /media/webrtc/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+    location /media/hls/ {
+        proxy_pass http://127.0.0.1:8888/;
+        proxy_redirect / /media/hls/;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+    }
+    location /media/playback/ {
+        proxy_pass http://127.0.0.1:9996/;
+        proxy_redirect / /media/playback/;
+        proxy_set_header Host $host;
+    }
+}

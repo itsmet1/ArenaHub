@@ -1,0 +1,271 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type Page } from '@playwright/test'
+
+// Emails the test API "sends" (see e2e/start-api.mjs: ARENAHUB_MAIL_OUTBOX).
+const OUTBOX = fileURLToPath(new URL('../backend/e2e-outbox.txt', import.meta.url))
+
+// End-to-end walk through every role against freshly seeded demo data (see playwright.config.ts).
+// Scenarios run in order and share one page: later ones build on earlier ones (e.g. the captain
+// registers in the tournament the organizer created).
+test.describe.configure({ mode: 'serial' })
+
+let page: Page
+const consoleErrors: string[] = []
+let newTournamentPath = ''
+
+async function login(email: string) {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('arena123')
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await page.waitForURL(/\/tournaments$/)
+}
+
+async function logout() {
+  await page.getByRole('button', { name: 'Log out' }).first().click()
+  await expect(page.getByRole('link', { name: 'Log in' }).first()).toBeVisible()
+}
+
+test.beforeAll(async ({ browser }) => {
+  page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
+  page.on('pageerror', (e) => consoleErrors.push(e.message))
+})
+
+test.afterAll(async () => {
+  await page.close()
+})
+
+test('public visitors can browse tournaments, brackets and tables', async () => {
+  await page.goto('/tournaments')
+  await expect(page.getByRole('heading', { name: 'Campus Cup' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Valorant Campus Open' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Live', exact: true }).click()
+  await expect(page).toHaveURL(/status=in_progress/)
+  await expect(page.getByRole('heading', { name: 'Valorant Campus Open' })).toHaveCount(0)
+
+  await page.goto('/tournaments/2?tab=bracket')
+  await expect(page.getByText('Quarter-finals').first()).toBeVisible()
+  await expect(page.getByText('Champion').first()).toBeVisible()
+
+  await page.goto('/tournaments/1?tab=fixtures')
+  // kick-offs are stored with a UTC offset and shown in the viewer's own time zone
+  await expect(page.getByText(/(GMT|UTC)/).first()).toBeVisible()
+
+  await page.goto('/tournaments/1?tab=table')
+  await expect(page.locator('tbody tr').first()).toContainText('CS Dept')
+
+  await page.goto('/tournaments/3')
+  await expect(page.getByRole('link', { name: /log in to register a team/i })).toBeVisible()
+})
+
+test('organizer reviews teams, enters a result and creates a tournament', async () => {
+  await login('organizer@arenahub.dev')
+  await expect(page.getByRole('link', { name: /new tournament/i })).toBeVisible()
+
+  await page.goto('/tournaments/3?tab=teams')
+  const hexa = page.locator('li', { hasText: 'Hexa' }).first()
+  await hexa.getByPlaceholder('Optional note to the captain').fill('Welcome!')
+  await hexa.getByRole('button', { name: 'Approve' }).click()
+  await expect(hexa).toContainText(/approved/i)
+
+  // A spectator in another browser keeps the fixtures open; the result must reach them live
+  // (this page has no polling, so only the WebSocket can deliver it).
+  const spectator = await page.context().browser()!.newPage()
+  spectator.on('console', (m) => m.type() === 'error' && consoleErrors.push(`spectator: ${m.text()}`))
+  await spectator.goto('/tournaments/2?tab=fixtures')
+  const pending = spectator.locator('li', { hasText: 'Scheduled' })
+  await expect(pending.first()).toBeVisible()
+  const pendingBefore = await pending.count()
+
+  await page.goto('/tournaments/2?tab=fixtures')
+  await page
+    .locator('li', { hasText: 'Scheduled' })
+    .filter({ has: page.getByRole('button', { name: 'Manage' }) })
+    .first()
+    .evaluate((el) => el.setAttribute('data-e2e', 'target'))
+  const match = page.locator('li[data-e2e="target"]')
+  await match.getByRole('button', { name: 'Manage' }).click()
+  const increase = match.getByRole('button', { name: /^Increase .* score$/ })
+  await increase.first().click()
+  await increase.first().click()
+  await increase.nth(1).click()
+  await match.getByRole('button', { name: 'Confirm result' }).click()
+  await expect(match).toContainText('2–1')
+  await expect(pending).toHaveCount(pendingBefore - 1, { timeout: 5000 })
+  await spectator.close()
+
+  // Put a fixture on a stream: the overlay takes its teams, and the fixture links to the stream.
+  await page.goto('/live/new')
+  await page.getByLabel('Title').fill('Cup camera one')
+  await page.getByRole('button', { name: /create channel/i }).click()
+  await page.waitForURL(/\/studio\//)
+  const slug = new URL(page.url()).pathname.split('/').pop()!
+  const picker = page.getByLabel('Fixture on this stream')
+  await expect(picker.locator('option').nth(1)).toBeAttached()
+  const fixture = (await picker.locator('option').nth(1).textContent())!
+  await picker.selectOption({ index: 1 })
+  await expect(page.getByLabel('home team name')).toHaveValue(fixture.split(' vs ')[0])
+  await expect(page.getByLabel('home team name')).toHaveAttribute('readonly', '')
+  // Phone encoders can scan the connection instead of typing it (hidden until asked: it holds the key).
+  await page.getByRole('button', { name: 'OBS / encoder' }).click()
+  await page.getByRole('button', { name: 'Show QR for phone' }).click()
+  await expect(page.getByAltText(/Larix Broadcaster/)).toHaveAttribute('src', /^data:image\/png/)
+  await page.getByRole('button', { name: 'Plain URL' }).click()
+  await expect(page.getByAltText('QR code of the RTMP URL')).toHaveAttribute('src', /^data:image\/png/)
+  // No media server in this test run: answer the replay list instead of letting it 503.
+  await page.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
+  await page.goto(`/live/${slug}`)
+  await page.getByRole('link', { name: fixture.split(' · ')[0] }).click()
+  await expect(page).toHaveURL(/tab=fixtures/)
+  await expect(page.getByRole('link', { name: 'Stream', exact: true })).toHaveAttribute('href', `/live/${slug}`)
+
+  await page.goto('/tournaments/new')
+  await page.getByLabel('Name').fill('Freshers Futsal')
+  await page.getByRole('button', { name: 'League' }).click()
+  await page.getByLabel('Max teams').fill('6')
+  await page.getByLabel('Min squad').fill('1')
+  await page.getByRole('button', { name: /create draft/i }).click()
+  await page.waitForURL(/\/tournaments\/\d+$/)
+  newTournamentPath = new URL(page.url()).pathname
+  await expect(page.getByRole('heading', { name: 'Freshers Futsal' })).toBeVisible()
+  await page.getByRole('button', { name: 'Open registration' }).click()
+  await expect(page.getByRole('button', { name: 'Close registration' })).toBeVisible()
+  await logout()
+})
+
+test('captain builds a reusable team, a player accepts, and the team registers', async () => {
+  await login('mech@arenahub.dev')
+  await page.goto('/teams/new')
+  await page.getByLabel('Team name').fill('Mech Futsal')
+  await page.getByLabel('Player 1 username').fill('mech')
+  await page.getByRole('button', { name: 'Add player' }).click()
+  await page.getByLabel('Player 2 username').fill('eee')
+  await page.getByRole('button', { name: /create team/i }).click()
+  await expect(page.getByText(/pending invitations/i)).toBeVisible()
+  await logout()
+
+  await login('eee@arenahub.dev')
+  await page.goto('/notifications')
+  await page.getByRole('button', { name: 'Accept' }).first().click()
+  await expect(page.getByText(/you accepted/i).first()).toBeVisible()
+  await logout()
+
+  await login('mech@arenahub.dev')
+  await page.goto(`${newTournamentPath}/register`)
+  await page.getByRole('button', { name: /mech futsal/i }).click()
+  await page.getByRole('button', { name: /submit for approval/i }).click()
+  await page.waitForURL(/tab=teams/)
+  await expect(page.getByText('Mech Futsal').first()).toBeVisible()
+  await page.goto('/my-teams')
+  await expect(page.getByRole('heading', { name: 'Tournament registrations' })).toBeVisible()
+  await expect(page.getByText(/pending invitations/i)).toHaveCount(0)
+  await logout()
+})
+
+test('a viewer who accepts an invitation becomes a player without reloading', async () => {
+  await login('mech@arenahub.dev')
+  await page.goto('/teams/new')
+  await page.getByLabel('Team name').fill('Mech Reserves')
+  await page.getByLabel('Player 1 username').fill('viewer')
+  await page.getByRole('button', { name: /create team/i }).click()
+  await expect(page.getByText(/pending invitations/i)).toBeVisible()
+  await logout()
+
+  await login('viewer@arenahub.dev')
+  await expect(page.getByRole('link', { name: 'My player page' })).toHaveCount(0)
+  await page.goto('/notifications')
+  await page.getByRole('button', { name: 'Accept' }).first().click()
+  await expect(page.getByText(/you accepted/i).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'My player page' }).first()).toBeVisible()
+  await logout()
+})
+
+test('player sees their teams and schedule', async () => {
+  await login('demoplayer@arenahub.dev')
+  await page.goto('/my-player')
+  await expect(page.getByText('Demo Squad').first()).toBeVisible()
+  await expect(page.getByText('Campus Cup').first()).toBeVisible()
+  await logout()
+})
+
+test('sessions renew silently and logging out really ends them', async () => {
+  await login('arts@arenahub.dev')
+  // the short-lived access token goes bad; the refresh cookie renews it without a sign-in
+  await page.evaluate(() => localStorage.setItem('arenahub.token', 'expired-or-garbage'))
+  await page.goto('/my-teams')
+  await expect(page.getByRole('heading', { name: /my teams/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log out' }).first()).toBeVisible()
+
+  await logout()
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Log in' }).first()).toBeVisible()
+})
+
+test('a forgotten password can be reset from the emailed link', async () => {
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await expect(page.getByRole('button', { name: /send reset link/i })).toBeVisible() // page loaded on demand
+  await page.getByLabel('Email').fill('law@arenahub.dev')
+  await page.getByRole('button', { name: /send reset link/i }).click()
+  await expect(page.getByText(/reset link is on its way/i)).toBeVisible()
+
+  let link = ''
+  await expect
+    .poll(() => {
+      const mail = existsSync(OUTBOX) ? readFileSync(OUTBOX, 'utf8') : ''
+      link = mail.match(/http\S+reset-password\?token=\S+/)?.[0] ?? ''
+      return link
+    })
+    .not.toBe('')
+  await page.goto(new URL(link).pathname + new URL(link).search)
+  await page.getByLabel(/^New password/).fill('fresh-pass-42') // label also carries the hint text
+  await page.getByLabel('Repeat new password').fill('fresh-pass-42')
+  await page.getByRole('button', { name: /save new password/i }).click()
+  await expect(page.getByText(/password changed/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible()
+  await page.getByLabel('Email').fill('law@arenahub.dev')
+  await page.getByLabel('Password', { exact: true }).fill('fresh-pass-42')
+  await page.getByRole('button', { name: /^sign in$/i }).click()
+  await page.waitForURL(/\/tournaments$/)
+  await logout()
+})
+
+test('scorer console and admin role management', async () => {
+  await login('scorer@arenahub.dev')
+  await page.goto('/scorer')
+  await expect(page.getByRole('heading', { name: 'To score' })).toBeVisible()
+  await logout()
+
+  await login('admin@arenahub.dev')
+  await page.goto('/admin/users')
+  const viewerRow = page.locator('tr', { hasText: 'viewer@arenahub.dev' })
+  await viewerRow.getByRole('combobox').selectOption('scorer')
+  await expect(viewerRow.getByRole('combobox')).toHaveValue('scorer')
+  await logout()
+})
+
+test('permission pages for the wrong role and for signed-out visitors', async () => {
+  await login('viewer@arenahub.dev') // promoted to scorer above, still not an organizer
+  await page.goto('/tournaments/new')
+  await expect(page.getByText('Only organizers create tournaments')).toBeVisible()
+  await logout()
+  await page.goto('/my-teams')
+  await expect(page.getByText('Sign in to continue')).toBeVisible()
+})
+
+test('phone layout has a menu and no sideways scrolling', async () => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/tournaments/1?tab=fixtures')
+  await expect(page.getByText('Matchday 1')).toBeVisible()
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  await expect(page.locator('#app-menu')).toBeVisible()
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('no browser console errors during the run', async () => {
+  expect(consoleErrors).toEqual([])
+})

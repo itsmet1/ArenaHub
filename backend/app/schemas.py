@@ -26,6 +26,15 @@ class LoginIn(BaseModel):
     password: str
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(min_length=6, max_length=128)
+
+
 class UserOut(ORM):
     id: int
     name: str
@@ -207,9 +216,17 @@ class MatchWithTournament(MatchOut):
 
 
 class MatchUpdate(BaseModel):
+    # ISO 8601 with a UTC offset, e.g. "2026-12-16T15:00+06:00"; null clears it.
     scheduled_at: str | None = None
     venue: str | None = None
     scorer_id: int | None = None
+
+    @field_validator("scheduled_at")
+    @classmethod
+    def _kickoff_with_time_zone(cls, v: str | None) -> str | None:
+        from .services.match_times import normalize_kickoff
+
+        return None if v is None or not v.strip() else normalize_kickoff(v)
 
 
 class ResultIn(BaseModel):
@@ -273,6 +290,8 @@ class ChannelCreate(BaseModel):
     home_team: str = Field(default="", max_length=40)
     away_team: str = Field(default="", max_length=40)
     record: bool = True
+    # Optional fixture this stream shows (see ChannelUpdate.match_id).
+    match_id: Optional[int] = None
 
 
 class ChannelUpdate(BaseModel):
@@ -286,6 +305,9 @@ class ChannelUpdate(BaseModel):
     clock_label: Optional[str] = Field(default=None, max_length=20)
     scoreboard_visible: Optional[bool] = None
     record: Optional[bool] = None
+    # Link the stream to a fixture (organizer of its tournament, its assigned scorer, or an admin);
+    # null unlinks. While linked, the overlay shows the fixture's teams and, once confirmed, its result.
+    match_id: Optional[int] = None
 
 
 class Scoreboard(BaseModel):
@@ -295,6 +317,23 @@ class Scoreboard(BaseModel):
     home_score: int
     away_score: int
     clock: str
+    # True when the score is the linked fixture's confirmed result rather than typed in the studio.
+    official: bool = False
+
+
+class MatchLink(BaseModel):
+    """The fixture a stream is linked to (also offered as a choice in the studio)."""
+
+    id: int
+    tournament_id: int
+    tournament_name: str
+    round_name: str
+    home_team: str
+    away_team: str
+    status: MatchStatus
+    scheduled_at: Optional[str]
+    home_score: Optional[int]
+    away_score: Optional[int]
 
 
 class LiveOut(BaseModel):
@@ -327,6 +366,7 @@ class ChannelOut(BaseModel):
     created_at: datetime
     last_live_at: Optional[datetime]
     scoreboard: Scoreboard
+    match: Optional[MatchLink] = None
     playback: PlaybackUrls
     status: LiveOut
 

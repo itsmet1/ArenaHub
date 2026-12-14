@@ -17,6 +17,8 @@ const Watch = page(() => import('@/streaming/pages/Watch'), (m) => m.Watch)
 const Studio = page(() => import('@/streaming/pages/Studio'), (m) => m.Studio)
 const Login = page(() => import('@/app/pages/Login'), (m) => m.Login)
 const Register = page(() => import('@/app/pages/Register'), (m) => m.Register)
+const ForgotPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ForgotPassword)
+const ResetPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ResetPassword)
 const AdminUsers = page(() => import('@/app/pages/AdminUsers'), (m) => m.AdminUsers)
 const Notifications = page(() => import('@/app/pages/Notifications'), (m) => m.Notifications)
 const TournamentList = page(() => import('@/tournaments/pages/TournamentList'), (m) => m.TournamentList)
@@ -76,6 +78,8 @@ createRoot(document.getElementById('root')!).render(
             <Route path="studio/:slug" element={<Studio />} />
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
+            <Route path="forgot-password" element={<ForgotPassword />} />
+            <Route path="reset-password" element={<ResetPassword />} />
             <Route path="tournaments" element={<TournamentList />} />
             <Route path="tournaments/new" element={<TournamentForm />} />
             <Route path="tournaments/:id" element={<TournamentDetail />} />

@@ -7,6 +7,7 @@ from ..models import Match, MatchStatus, Player, Role, Team, User
 from ..schemas import MatchOut, MatchUpdate, MatchWithTournament, ResultIn
 from ..security import get_current_user, require_roles
 from ..services.fixtures import record_result
+from ..services.match_times import describe_kickoff
 from ..services.notifications import notify, notify_team_captains
 from .common import is_owner, require_owner
 
@@ -101,7 +102,7 @@ def update_match(
 
     if time_changed and m.scheduled_at:
         notify_team_captains(db, [m.home_team, m.away_team], "time_changed",
-                             f"{label(m)} is now scheduled for {m.scheduled_at}.", link)
+                             f"{label(m)} is now scheduled for {describe_kickoff(m.scheduled_at)}.", link)
     db.commit()
     return m
 
