@@ -1,4 +1,14 @@
-from conftest import create_tournament, open_registration, players, setup_with_teams
+import pytest
+from sqlalchemy import select
+
+from app.models import Notification, User
+from conftest import (
+    TestSession,
+    create_tournament,
+    open_registration,
+    players,
+    setup_with_teams,
+)
 
 
 def play(client, headers, match_id, h, a):
@@ -54,6 +64,40 @@ def test_standings_not_for_knockout(client, users):
 
 def notes(client, headers):
     return client.get("/api/v1/notifications", headers=headers).json()
+
+
+def test_notification_limit_accepts_minimum_and_maximum(client, users):
+    with TestSession() as db:
+        user = db.scalar(select(User).where(User.username == "cap1"))
+        db.add_all(
+            [
+                Notification(
+                    user_id=user.id,
+                    type=f"limit_test_{index}",
+                    message="Limit validation test",
+                )
+                for index in range(105)
+            ]
+        )
+        db.commit()
+
+    minimum = client.get("/api/v1/notifications?limit=1", headers=users["cap1"])
+    maximum = client.get("/api/v1/notifications?limit=100", headers=users["cap1"])
+    default = client.get("/api/v1/notifications", headers=users["cap1"])
+
+    assert minimum.status_code == 200 and len(minimum.json()) == 1
+    assert maximum.status_code == 200 and len(maximum.json()) == 100
+    assert default.status_code == 200 and len(default.json()) == 50
+
+
+@pytest.mark.parametrize("limit", [-1, 0, 101])
+def test_notification_limit_rejects_out_of_range_values(client, users, limit):
+    response = client.get(
+        f"/api/v1/notifications?limit={limit}",
+        headers=users["cap1"],
+    )
+
+    assert response.status_code == 422
 
 
 def test_notifications_flow(client, users):

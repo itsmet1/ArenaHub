@@ -1,11 +1,17 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { can, sportLabel, tournamentsApi, type Category, type Format } from '@/lib/api'
+import { sportLabel, tournamentsApi, type Category, type Format } from '@/lib/api'
 import { RequireUser } from '@/app/Gate'
-import { Container, PageHeader } from '@/app/kit'
+import { Container, Loading, PageHeader } from '@/app/kit'
 import { ErrorBar, Field, Page, Segmented, inputCls } from '@/app/ui'
+import { useAuth } from '@/lib/auth'
 import { sportImage } from '../TournamentCard'
+import {
+  canCreateIndividualTournament,
+  tournamentInputForOwner,
+} from '../permissions'
+import { useTournamentCreationAccess } from '../useTournamentPermissions'
 
 const SPORTS: Record<Category, string[]> = {
   sports: ['football', 'cricket', 'basketball', 'volleyball', 'badminton', 'table tennis'],
@@ -14,10 +20,7 @@ const SPORTS: Record<Category, string[]> = {
 
 export function TournamentForm() {
   return (
-    <RequireUser
-      allow={can.organize}
-      denied={{ title: 'Only organizers create tournaments', text: 'Ask an admin to make your account an Organizer.' }}
-    >
+    <RequireUser>
       <Form />
     </RequireUser>
   )
@@ -53,7 +56,15 @@ function NumberField({
 
 function Form() {
   const nav = useNavigate()
+  const { user } = useAuth()
+  const individualAllowed = canCreateIndividualTournament(user)
+  const creationAccess = useTournamentCreationAccess(user)
+  const organizations = creationAccess.organizations
   const [name, setName] = useState('')
+  const [ownershipMode, setOwnershipMode] = useState<'individual' | 'organization'>(
+    individualAllowed ? 'individual' : 'organization',
+  )
+  const [ownerOrganizationId, setOwnerOrganizationId] = useState('')
   const [category, setCategory] = useState<Category>('sports')
   const [sport, setSport] = useState('football')
   const [format, setFormat] = useState<Format>('knockout')
@@ -68,14 +79,58 @@ function Form() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!organizations.some((organization) => String(organization.id) === ownerOrganizationId)) {
+      setOwnerOrganizationId(
+        ownershipMode === 'organization' ? String(organizations[0]?.id ?? '') : '',
+      )
+    }
+  }, [organizations, ownerOrganizationId, ownershipMode])
+
+  if (!individualAllowed && creationAccess.loading) {
+    return (
+      <Page>
+        <Container>
+          <Loading />
+        </Container>
+      </Page>
+    )
+  }
+  if (!individualAllowed && creationAccess.error) {
+    return (
+      <Page>
+        <Container>
+          <ErrorBar>Could not verify organization creation permissions: {creationAccess.error.message}</ErrorBar>
+        </Container>
+      </Page>
+    )
+  }
+  if (!individualAllowed && organizations.length === 0) {
+    return (
+      <Page>
+        <Container>
+          <ErrorBar>You need to own an organization or be an active organization admin to create its tournament.</ErrorBar>
+        </Container>
+      </Page>
+    )
+  }
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (minSquad > maxSquad) return setError('Minimum squad size is larger than the maximum.')
     if (start && end && end < start) return setError('The end date is before the start date.')
+    const selectedOrganization =
+      ownershipMode === 'organization'
+        ? organizations.find((organization) => String(organization.id) === ownerOrganizationId)
+        : undefined
+    if (ownershipMode === 'organization' && !selectedOrganization) {
+      setError('Choose an organization you are authorized to manage.')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
-      const t = await tournamentsApi.create({
+      const input = tournamentInputForOwner({
         name: name.trim(),
         category,
         sport,
@@ -90,7 +145,8 @@ function Form() {
         points_win: points.win,
         points_draw: points.draw,
         points_loss: points.loss,
-      })
+      }, selectedOrganization?.id)
+      const t = await tournamentsApi.create(input)
       nav(`/tournaments/${t.id}`)
     } catch (err) {
       setError((err as Error).message)
@@ -128,6 +184,42 @@ function Form() {
           </aside>
 
           <form onSubmit={submit} className="flex flex-col gap-6 border-2 border-foreground p-5 md:p-8 lg:col-span-8">
+            {individualAllowed && organizations.length ? (
+              <Field label="Tournament owner">
+                <select
+                  className={inputCls}
+                  value={ownershipMode}
+                  onChange={(e) => setOwnershipMode(e.target.value as 'individual' | 'organization')}
+                >
+                  <option value="individual">My account</option>
+                  <option value="organization">An organization</option>
+                </select>
+              </Field>
+            ) : null}
+            {ownershipMode === 'organization' ? (
+              <Field label="Organization">
+                <select
+                  className={inputCls}
+                  required
+                  value={ownerOrganizationId}
+                  onChange={(e) => setOwnerOrganizationId(e.target.value)}
+                >
+                  <option value="" disabled>
+                    Select an organization
+                  </option>
+                  {organizations.map((organization) => (
+                    <option key={organization.id} value={organization.id}>
+                      {organization.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+            {creationAccess.error ? (
+              <ErrorBar>
+                Could not load organization permissions: {creationAccess.error.message} Individual creation remains available.
+              </ErrorBar>
+            ) : null}
             <Field label="Name">
               <input
                 className={inputCls}

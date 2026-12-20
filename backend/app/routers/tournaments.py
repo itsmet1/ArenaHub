@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import (
     MatchStatus,
+    Organization,
+    OrganizationMember,
+    OrganizationMemberRole,
+    OrganizationMemberStatus,
+    OrganizationStatus,
     Player,
     Role,
     Team,
@@ -17,6 +22,7 @@ from ..models import (
 from ..schemas import (
     GenerateFixturesIn,
     MatchOut,
+    ScorerOption,
     StandingsOut,
     StatusUpdate,
     TeamIn,
@@ -28,10 +34,24 @@ from ..schemas import (
 )
 from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
-from ..services.notifications import approved_teams, notify, notify_team_captains
+from ..services.notifications import (
+    approved_teams,
+    notify,
+    notify_team_captains,
+    notify_tournament_registration_managers,
+)
 from ..services.standings import compute_standings
 from ..services.team_members import build_players
-from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
+from .common import (
+    TournamentCapability,
+    get_tournament_or_404,
+    has_tournament_permission,
+    is_owner,
+    require_owner,
+    require_tournament_permission,
+    tournament_out,
+)
+from .organization_common import has_active_organization_role, is_organization_owner
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
 
@@ -44,6 +64,29 @@ ALLOWED_STATUS_CHANGES = {
 }
 
 
+def organization_owner_filter(user_id: int):
+    return select(Organization.id).where(
+        Organization.id == Tournament.owner_organization_id,
+        Organization.owner_user_id == user_id,
+        Organization.status == OrganizationStatus.active,
+    ).exists()
+
+
+def active_organization_admin_filter(user_id: int):
+    return (
+        select(OrganizationMember.id)
+        .join(Organization)
+        .where(
+            OrganizationMember.organization_id == Tournament.owner_organization_id,
+            OrganizationMember.user_id == user_id,
+            OrganizationMember.role == OrganizationMemberRole.admin,
+            OrganizationMember.status == OrganizationMemberStatus.active,
+            Organization.status == OrganizationStatus.active,
+        )
+        .exists()
+    )
+
+
 @router.get("", response_model=list[TournamentOut])
 def list_tournaments(
     status: TournamentStatus | None = None,
@@ -52,26 +95,80 @@ def list_tournaments(
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ):
-    query = select(Tournament).order_by(Tournament.created_at.desc())
+    query = (
+        select(Tournament)
+        .options(
+            selectinload(Tournament.organizer),
+            selectinload(Tournament.owner_user),
+            selectinload(Tournament.owner_organization),
+            selectinload(Tournament.teams),
+        )
+        .order_by(Tournament.created_at.desc())
+    )
     if status:
         query = query.where(Tournament.status == status)
     if category:
         query = query.where(Tournament.category == category)
-    if mine and user:
-        query = query.where(Tournament.organizer_id == user.id)
-    tournaments = db.scalars(query).all()
-    # Drafts are only visible to their organizer (and admins)
-    visible = [t for t in tournaments if t.status != TournamentStatus.draft or is_owner(user, t)]
-    return [tournament_out(t) for t in visible]
+    if mine:
+        if user is None:
+            raise HTTPException(401, "Log in to see your tournaments")
+        query = query.where(
+            or_(
+                Tournament.owner_user_id == user.id,
+                organization_owner_filter(user.id),
+            )
+        )
+    if user is None:
+        query = query.where(Tournament.status != TournamentStatus.draft)
+    elif user.role != Role.admin:
+        query = query.where(
+            or_(
+                Tournament.status != TournamentStatus.draft,
+                Tournament.owner_user_id == user.id,
+                organization_owner_filter(user.id),
+                active_organization_admin_filter(user.id),
+            )
+        )
+    return [tournament_out(t) for t in db.scalars(query).all()]
 
 
 @router.post("", response_model=TournamentOut, status_code=201)
 def create_tournament(
     data: TournamentIn,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(Role.organizer)),
+    user: User = Depends(get_current_user),
 ):
-    t = Tournament(**data.model_dump(), organizer_id=user.id)
+    if data.owner_organization_id is None:
+        if user.role not in (Role.organizer, Role.admin):
+            raise HTTPException(403, "Your role can't do this")
+        owner_user_id = user.id
+        owner_organization_id = None
+    else:
+        organization = db.get(Organization, data.owner_organization_id)
+        if (
+            organization is None
+            or organization.status != OrganizationStatus.active
+            or not (
+                is_organization_owner(user, organization)
+                or has_active_organization_role(
+                    db,
+                    user,
+                    organization,
+                    (OrganizationMemberRole.admin,),
+                )
+            )
+        ):
+            raise HTTPException(404, "Organization not found")
+        owner_user_id = None
+        owner_organization_id = organization.id
+
+    fields = data.model_dump(exclude={"owner_organization_id"})
+    t = Tournament(
+        **fields,
+        organizer_id=user.id,
+        owner_user_id=owner_user_id,
+        owner_organization_id=owner_organization_id,
+    )
     db.add(t)
     db.commit()
     return tournament_out(t)
@@ -97,7 +194,12 @@ def update_tournament(
     user: User = Depends(get_current_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    require_owner(user, t)
+    require_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.manage_settings,
+    )
     changes = data.model_dump(exclude_unset=True)
     if "max_teams" in changes and changes["max_teams"] != t.max_teams:
         if t.status in (TournamentStatus.in_progress, TournamentStatus.completed):
@@ -119,7 +221,12 @@ def change_status(
     user: User = Depends(get_current_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    require_owner(user, t)
+    require_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.manage_settings,
+    )
     if data.status not in ALLOWED_STATUS_CHANGES.get(t.status, set()):
         raise HTTPException(400, f"Can't change status from {t.status.value} to {data.status.value}")
     t.status = data.status
@@ -134,7 +241,7 @@ def delete_tournament(
     user: User = Depends(get_current_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    require_owner(user, t)
+    require_owner(user, t, db)
     if t.status != TournamentStatus.draft:
         raise HTTPException(400, "Only draft tournaments can be deleted")
     db.delete(t)
@@ -149,7 +256,14 @@ def list_teams(
     user: User | None = Depends(get_optional_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    if is_owner(user, t):
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    if has_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.view_management,
+    ):
         return sorted(t.teams, key=lambda team: team.created_at)
     # Everyone else sees approved teams, plus their own team if they're its captain
     return [
@@ -217,9 +331,9 @@ def register_team(
         team = Team(tournament_id=t.id, name=inline.name.strip(), captain_id=user.id)
         team.players = build_players(db, inline.players)
     db.add(team)
-    notify(
+    notify_tournament_registration_managers(
         db,
-        t.organizer_id,
+        t,
         "team_registered",
         f"{team.name} registered for {t.name} and is waiting for approval.",
         f"/tournaments/{t.id}",
@@ -237,7 +351,12 @@ def create_fixtures(
     user: User = Depends(get_current_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    require_owner(user, t)
+    require_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.manage_fixtures,
+    )
     if t.status != TournamentStatus.registration_closed:
         raise HTTPException(400, "Close registration before generating fixtures")
     if t.matches:
@@ -260,7 +379,12 @@ def reset_fixtures(
     user: User = Depends(get_current_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    require_owner(user, t)
+    require_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.manage_fixtures,
+    )
     if any(m.status == MatchStatus.completed and not m.is_bye for m in t.matches):
         raise HTTPException(400, "Results have been entered; fixtures can't be reset")
     for m in list(t.matches):
@@ -282,6 +406,26 @@ def list_matches(
     if t.status == TournamentStatus.draft and not is_owner(user, t):
         raise HTTPException(404, "Tournament not found")
     return sorted(t.matches, key=lambda m: (m.round, m.position))
+
+
+@router.get("/{tournament_id}/scorers", response_model=list[ScorerOption])
+def list_tournament_scorers(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    t = get_tournament_or_404(db, tournament_id)
+    require_tournament_permission(
+        db,
+        user,
+        t,
+        TournamentCapability.manage_fixtures,
+    )
+    return db.scalars(
+        select(User)
+        .where(User.role == Role.scorer, User.is_active.is_(True))
+        .order_by(User.name, User.id)
+    ).all()
 
 
 @router.get("/{tournament_id}/standings", response_model=StandingsOut)

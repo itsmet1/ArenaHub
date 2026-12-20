@@ -241,22 +241,35 @@ def test_active_organization_staff_can_only_view_management_data(users):
         assert not is_owner(staff, tournament)
 
 
-def test_invited_and_suspended_members_get_no_tournament_capabilities(users):
+@pytest.mark.parametrize(
+    "member_role",
+    [
+        OrganizationMemberRole.admin,
+        OrganizationMemberRole.manager,
+        OrganizationMemberRole.staff,
+    ],
+)
+@pytest.mark.parametrize(
+    "member_status",
+    [
+        OrganizationMemberStatus.invited,
+        OrganizationMemberStatus.suspended,
+    ],
+)
+def test_invited_and_suspended_members_get_no_tournament_capabilities(
+    users, member_role, member_status
+):
     with TestSession() as db:
         organization, tournament = create_organization_tournament(db, "org")
-        for username, member_status in (
-            ("cap4", OrganizationMemberStatus.invited),
-            ("cap5", OrganizationMemberStatus.suspended),
-        ):
-            member = add_organization_member(
-                db,
-                organization,
-                username,
-                OrganizationMemberRole.admin,
-                member_status,
-            )
-            assert_capabilities(db, member.user, tournament, set())
-            assert not is_owner(member.user, tournament)
+        member = add_organization_member(
+            db,
+            organization,
+            "cap4",
+            member_role,
+            member_status,
+        )
+        assert_capabilities(db, member.user, tournament, set())
+        assert not is_owner(member.user, tournament)
 
 
 def test_unrelated_global_organizer_gets_no_organization_capabilities(users):
@@ -347,3 +360,36 @@ def test_squad_size_validation(client, users):
     assert client.post(url, json={"name": "A", "players": players(2)}, headers=users["cap1"]).status_code in (400, 422)
     assert client.post(url, json={"name": "Alpha", "players": players(5)}, headers=users["cap1"]).status_code == 400
     assert client.post(url, json={"name": "Alpha", "players": players(3)}, headers=users["cap1"]).status_code == 201
+
+
+def test_passwords_over_72_bytes_are_rejected_without_500(client, users):
+    long_ascii = "a" * 73
+    long_utf8 = "é" * 37  # 74 UTF-8 bytes, < 72 chars
+    for password in (long_ascii, long_utf8):
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Long Password",
+                "username": "longpassuser",
+                "email": "longpass@t.dev",
+                "password": password,
+                "role": "viewer",
+            },
+        )
+        assert reg.status_code == 422
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"email": "viewer@t.dev", "password": password},
+        )
+        assert login.status_code == 401
+
+
+def test_organizer_scorer_listing_excludes_inactive_scorers(client, users):
+    with TestSession() as db:
+        inactive = db.scalar(select(User).where(User.username == "scorer2"))
+        inactive.is_active = False
+        db.commit()
+
+    r = client.get("/api/v1/users?role=scorer", headers=users["org"])
+    assert r.status_code == 200
+    assert [u["email"] for u in r.json()] == ["scorer@t.dev"]

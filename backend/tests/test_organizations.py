@@ -730,6 +730,94 @@ def test_owner_and_active_admin_can_invite_but_manager_and_staff_cannot(client, 
     assert client.get(f"{API}/auth/me", headers=users["scorer"]).json()["role"] == "scorer"
 
 
+@pytest.mark.parametrize(
+    ("inviter", "role", "invitee"),
+    [
+        ("org", "admin", "cap4"),
+        ("org", "manager", "cap5"),
+        ("org", "staff", "cap6"),
+        ("cap1", "admin", "cap4"),
+        ("cap1", "manager", "cap5"),
+        ("cap1", "staff", "cap6"),
+    ],
+)
+def test_owners_and_active_admins_can_invite_each_role(client, users, inviter, role, invitee):
+    organization = create_organization(client, users["org"]).json()
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap1"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+
+    response = invite_member(
+        client,
+        organization["id"],
+        users[inviter],
+        f"{invitee}@t.dev",
+        role,
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["role"] == role
+    assert response.json()["status"] == "invited"
+    assert response.json()["joined_at"] is None
+
+
+def test_admin_invitation_grants_no_access_before_acceptance(client, users):
+    organization = create_organization(client, users["org"]).json()
+    add_membership(
+        organization["id"],
+        user_id(client, users["cap1"]),
+        OrganizationMemberRole.admin,
+        OrganizationMemberStatus.active,
+    )
+    invitation = invite_member(
+        client,
+        organization["id"],
+        users["cap1"],
+        "cap4@t.dev",
+        "admin",
+    ).json()
+
+    assert invitation["status"] == "invited"
+    assert client.patch(
+        f"{API}/organizations/{organization['id']}",
+        json={"description": "Should not be editable yet"},
+        headers=users["cap4"],
+    ).status_code == 403
+    assert invite_member(
+        client,
+        organization["id"],
+        users["cap4"],
+        "cap5@t.dev",
+        "staff",
+    ).status_code == 403
+
+    accepted = client.post(
+        f"{API}/organizations/invitations/{invitation['id']}/accept",
+        headers=users["cap4"],
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["status"] == "active"
+    assert client.patch(
+        f"{API}/organizations/{organization['id']}",
+        json={"description": "Now active"},
+        headers=users["cap4"],
+    ).status_code == 200
+
+
+def test_invitation_status_cannot_be_supplied_by_client(client, users):
+    organization = create_organization(client, users["org"]).json()
+    response = client.post(
+        f"{API}/organizations/{organization['id']}/members",
+        json={"email": "cap4@t.dev", "role": "admin", "status": "active"},
+        headers=users["org"],
+    )
+
+    assert response.status_code == 422
+
+
 def test_inactive_admin_memberships_do_not_grant_member_management(client, users):
     organization = create_organization(client, users["org"]).json()
     add_membership(

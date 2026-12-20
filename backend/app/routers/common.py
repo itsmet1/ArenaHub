@@ -97,7 +97,23 @@ def require_owner(
     tournament: Tournament,
     db: Session | None = None,
 ) -> None:
-    if not is_owner(user, tournament, db):
+    if db is None:
+        db = object_session(tournament)
+    require_tournament_permission(
+        db,
+        user,
+        tournament,
+        TournamentCapability.manage_settings,
+    )
+
+
+def require_tournament_permission(
+    db: Session | None,
+    user: User | None,
+    tournament: Tournament | None,
+    capability: TournamentCapability,
+) -> None:
+    if not has_tournament_permission(db, user, tournament, capability):
         raise HTTPException(403, "Only this tournament's organizer can do this")
 
 

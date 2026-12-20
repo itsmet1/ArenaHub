@@ -15,6 +15,7 @@ from .models import (
     TournamentFormat,
     TournamentStatus,
 )
+from .services.ai.contracts import AIContextSelection
 
 
 class ORM(BaseModel):
@@ -26,9 +27,16 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     username: str = Field(min_length=3, max_length=30)
     email: EmailStr
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=6, max_length=72)
     # Public sign-up covers audience, players, and captains.
     role: Literal["viewer", "player", "captain"] = "viewer"
+
+    @field_validator("password")
+    @classmethod
+    def _validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes")
+        return value
 
 
 class LoginIn(BaseModel):
@@ -49,6 +57,12 @@ class UserBrief(ORM):
     id: int
     name: str
     username: str
+
+
+class ScorerOption(ORM):
+    id: int
+    name: str
+    role: Role
 
 
 class TokenOut(BaseModel):
@@ -136,6 +150,12 @@ class OrganizationOut(ORM):
     created_at: datetime
 
 
+class OrganizationBrief(ORM):
+    id: int
+    name: str
+    slug: str
+
+
 class OrganizationMemberInviteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -185,6 +205,7 @@ class TournamentIn(BaseModel):
     points_win: int = Field(default=3, ge=0, le=10)
     points_draw: int = Field(default=1, ge=0, le=10)
     points_loss: int = Field(default=0, ge=0, le=10)
+    owner_organization_id: int | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def check_squad(self):
@@ -232,6 +253,8 @@ class TournamentOut(ORM):
     points_draw: int
     points_loss: int
     organizer: UserBrief
+    owner_user: UserBrief | None
+    owner_organization: OrganizationBrief | None
     champion_team_id: int | None
     approved_teams: int = 0
     pending_teams: int = 0
@@ -244,6 +267,16 @@ class PlayerIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     jersey_number: int | None = Field(default=None, ge=0, le=999)
     position: str | None = Field(default=None, max_length=50)
+
+    @field_validator("username", "name")
+    @classmethod
+    def _strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Value must not be blank")
+        return stripped
 
     @model_validator(mode="after")
     def require_username_or_name(self):
@@ -378,6 +411,31 @@ class NotificationOut(ORM):
     link: str | None
     is_read: bool
     created_at: datetime
+
+
+# ---------- AI ----------
+AI_CHAT_MAX_MESSAGE_CHARS = 4000
+
+
+class AIChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=AI_CHAT_MAX_MESSAGE_CHARS)
+    context: AIContextSelection = Field(default_factory=AIContextSelection)
+
+    @field_validator("message")
+    @classmethod
+    def _require_nonblank_message(cls, value: str) -> str:
+        message = value.strip()
+        if not message:
+            raise ValueError("Message must not be blank")
+        return message
+
+
+class AIChatResponse(BaseModel):
+    reply: str
+    provider: str
+    model: str
 
 
 # ---------- Live streaming ----------

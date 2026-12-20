@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth'
 function navLinks(user: User | null) {
   return [
     { to: '/tournaments', label: 'Tournaments', show: true },
+    { to: '/assistant', label: 'Assistant', show: user !== null },
     { to: '/live', label: 'Watch', show: true },
     { to: '/my-teams', label: 'My teams', show: can.captain(user) },
     { to: '/my-player', label: 'My player page', show: can.player(user) },
@@ -61,7 +62,10 @@ export function AppNav() {
   const next = encodeURIComponent(pathname + search)
   const links = navLinks(user)
   const link = ({ isActive }: { isActive: boolean }) =>
-    cn('transition-colors hover:text-primary', isActive && 'text-primary')
+    cn(
+      'transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-foreground',
+      isActive && 'text-primary',
+    )
   return (
     <header className="fixed inset-x-0 top-0 z-50 bg-foreground text-background">
       <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-4 px-4 md:px-8" aria-label="Main">
@@ -69,7 +73,7 @@ export function AppNav() {
           <span className="inline-block size-3 rotate-45 bg-primary" aria-hidden />
           ARENAHUB
         </Link>
-        <ul className="hidden items-center gap-6 font-mono text-xs uppercase tracking-widest lg:flex">
+        <ul className="hidden items-center gap-6 font-mono text-xs uppercase tracking-widest xl:flex">
           {links.map((l) => (
             <li key={l.to}>
               <NavLink to={l.to} end={l.to === '/live'} className={link}>
@@ -118,7 +122,7 @@ export function AppNav() {
             aria-expanded={open}
             aria-controls="app-menu"
             aria-label={open ? 'Close menu' : 'Open menu'}
-            className="flex size-8 items-center justify-center border border-background/30 lg:hidden"
+            className="flex size-8 items-center justify-center border border-background/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-foreground xl:hidden"
           >
             {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
           </button>
@@ -126,11 +130,20 @@ export function AppNav() {
       </nav>
       <div className="h-0.5 bg-primary" aria-hidden />
       {open ? (
-        <div id="app-menu" className="border-b-2 border-primary bg-foreground lg:hidden">
+        <div id="app-menu" className="border-b-2 border-primary bg-foreground xl:hidden">
           <ul className="mx-auto flex max-w-[1600px] flex-col px-4 py-2 font-mono text-sm uppercase tracking-widest md:px-8">
             {links.map((l) => (
               <li key={l.to}>
-                <NavLink to={l.to} end={l.to === '/live'} className={({ isActive }) => cn('block py-3', isActive && 'text-primary')}>
+                <NavLink
+                  to={l.to}
+                  end={l.to === '/live'}
+                  className={({ isActive }) =>
+                    cn(
+                      'block py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                      isActive && 'text-primary',
+                    )
+                  }
+                >
                   {l.label}
                 </NavLink>
               </li>

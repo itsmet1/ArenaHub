@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, CalendarClock, MapPin, Pencil } from 'lucide-react'
+import { ArrowUpRight, CalendarClock, MapPin } from 'lucide-react'
 import { can, matchesApi, tournamentsApi, type AssignedMatch, type Format } from '@/lib/api'
 import { RequireUser } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, formatWhen, useLoad } from '@/app/kit'
-import { Btn, ErrorBar, Page } from '@/app/ui'
+import { ErrorBar, Page } from '@/app/ui'
 import { ResultForm } from '../ResultForm'
 
 export function ScorerMatches() {
@@ -83,7 +82,6 @@ function Console() {
 }
 
 function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boolean; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false)
   const done = m.status === 'completed'
   const ready = Boolean(m.home_team && m.away_team)
   return (
@@ -105,7 +103,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
 
       {!ready ? (
         <p className="font-mono text-xs uppercase tracking-widest opacity-60">Waiting for both teams to be decided.</p>
-      ) : done && !editing ? (
+      ) : done ? (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3">
             <span className="truncate text-right font-bold uppercase">{m.home_team!.name}</span>
@@ -114,16 +112,12 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
             </span>
             <span className="truncate font-bold uppercase">{m.away_team!.name}</span>
           </div>
-          <Btn onClick={() => setEditing(true)}>
-            <Pencil className="size-4" aria-hidden /> Correct
-          </Btn>
         </div>
       ) : (
         <ResultForm
           match={m}
           knockout={knockout}
           onSaved={() => {
-            setEditing(false)
             onSaved()
           }}
         />

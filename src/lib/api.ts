@@ -1,5 +1,5 @@
 // Typed client for the ArenaHub API. In dev, Vite proxies /api to the FastAPI server.
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
+const BASE = (import.meta.env?.VITE_API_URL as string | undefined) ?? ''
 
 export type Sport = 'football' | 'cricket' | 'esports' | 'other'
 
@@ -8,6 +8,8 @@ export type Role = 'admin' | 'organizer' | 'captain' | 'player' | 'scorer' | 'vi
 export type User = { id: number; name: string; username: string; email: string; role: Role; is_active: boolean }
 
 export type UserBrief = { id: number; name: string; username: string }
+
+export type ScorerOption = { id: number; name: string; role: Role }
 
 export type Scoreboard = {
   visible: boolean
@@ -80,11 +82,11 @@ export type ChannelPatch = Partial<{
 }>
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
+  status: number
+
+  constructor(status: number, message: string) {
     super(message)
+    this.status = status
   }
 }
 
@@ -191,6 +193,33 @@ export type TournamentStatus = 'draft' | 'registration_open' | 'registration_clo
 export type TeamStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested'
 export type Format = 'knockout' | 'league'
 export type Category = 'sports' | 'esports'
+export type OrganizationStatus = 'active' | 'suspended'
+export type OrganizationMemberRole = 'admin' | 'manager' | 'staff'
+export type OrganizationMemberStatus = 'active' | 'invited' | 'suspended'
+
+export type Organization = {
+  id: number
+  name: string
+  slug: string
+  description: string | null
+  logo_url: string | null
+  owner_user_id: number
+  status: OrganizationStatus
+  created_at: string
+}
+
+export type OrganizationBrief = Pick<Organization, 'id' | 'name' | 'slug'>
+
+export type OrganizationMember = {
+  id: number
+  user_id: number
+  name: string
+  username: string
+  email: string
+  role: OrganizationMemberRole
+  status: OrganizationMemberStatus
+  joined_at: string | null
+}
 
 export type Tournament = {
   id: number
@@ -210,6 +239,8 @@ export type Tournament = {
   points_draw: number
   points_loss: number
   organizer: UserBrief
+  owner_user: UserBrief | null
+  owner_organization: OrganizationBrief | null
   champion_team_id: number | null
   approved_teams: number
   pending_teams: number
@@ -231,6 +262,7 @@ export type TournamentInput = {
   points_win: number
   points_draw: number
   points_loss: number
+  owner_organization_id?: number
 }
 
 export type Player = { id: number; name: string; username: string | null; jersey_number: number | null; position: string | null; member_status: 'pending' | 'accepted' | 'declined' }
@@ -304,6 +336,115 @@ export type Notification = {
   created_at: string
 }
 
+const AI_CONTEXT_CATEGORIES = [
+  'public_tournaments',
+  'owned_tournaments',
+  'registration_management',
+  'assigned_scorer_matches',
+  'organization_profiles',
+] as const
+
+export type AIContextCategory = (typeof AI_CONTEXT_CATEGORIES)[number]
+
+export type AIContextSelection = {
+  categories?: AIContextCategory[]
+  public_tournament_ids?: number[]
+  owned_tournament_ids?: number[]
+  registration_tournament_ids?: number[]
+  assigned_match_ids?: number[]
+  organization_ids?: number[]
+}
+
+export type AIChatRequest = {
+  message: string
+  context?: AIContextSelection
+}
+
+export type AIChatResponse = {
+  reply: string
+  provider: string
+  model: string
+}
+
+const AI_CONTEXT_ID_FIELDS = [
+  ['public_tournament_ids', 'public_tournaments'],
+  ['owned_tournament_ids', 'owned_tournaments'],
+  ['registration_tournament_ids', 'registration_management'],
+  ['assigned_match_ids', 'assigned_scorer_matches'],
+  ['organization_ids', 'organization_profiles'],
+] as const satisfies readonly (readonly [keyof AIContextSelection, AIContextCategory])[]
+
+function assertOnlyKeys(value: object, allowed: readonly string[], label: string) {
+  if (Object.keys(value).some((key) => !allowed.includes(key))) {
+    throw new TypeError(`${label} contains an unsupported field`)
+  }
+}
+
+function validateAIChatRequest(request: AIChatRequest) {
+  if (!request || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('AI chat request must be an object')
+  }
+  assertOnlyKeys(request, ['message', 'context'], 'AI chat request')
+
+  if (typeof request.message !== 'string' || !request.message.trim()) {
+    throw new TypeError('AI chat message must not be blank')
+  }
+  if (Array.from(request.message).length > 4000) {
+    throw new RangeError('AI chat message exceeds 4000 characters')
+  }
+  if (request.context === undefined) return
+  if (!request.context || typeof request.context !== 'object' || Array.isArray(request.context)) {
+    throw new TypeError('AI context selection must be an object')
+  }
+
+  const selection = request.context
+  assertOnlyKeys(
+    selection,
+    [
+      'categories',
+      'public_tournament_ids',
+      'owned_tournament_ids',
+      'registration_tournament_ids',
+      'assigned_match_ids',
+      'organization_ids',
+    ],
+    'AI context selection',
+  )
+
+  const categories = selection.categories === undefined ? [] : selection.categories
+  if (!Array.isArray(categories) || categories.length > 5) {
+    throw new RangeError('AI context supports at most five categories')
+  }
+  const knownCategories = new Set<string>(AI_CONTEXT_CATEGORIES)
+  if (
+    Array.from(categories).some((category) => !knownCategories.has(category)) ||
+    new Set(categories).size !== categories.length
+  ) {
+    throw new TypeError('AI context categories must be valid and unique')
+  }
+
+  let totalIds = 0
+  for (const [field, category] of AI_CONTEXT_ID_FIELDS) {
+    const ids = selection[field] === undefined ? [] : selection[field]
+    if (!Array.isArray(ids) || ids.length > 4) {
+      throw new RangeError('AI context supports at most four IDs per selector')
+    }
+    if (
+      Array.from(ids).some((id) => !Number.isInteger(id) || id < 1) ||
+      new Set(ids).size !== ids.length
+    ) {
+      throw new TypeError('AI context IDs must be positive, unique integers')
+    }
+    if (ids.length > 0 && !categories.includes(category)) {
+      throw new TypeError('AI context IDs require their matching category')
+    }
+    totalIds += ids.length
+  }
+  if (totalIds > 20) {
+    throw new RangeError('AI context supports at most twenty IDs total')
+  }
+}
+
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -324,12 +465,18 @@ export const tournamentsApi = {
   remove: (id: number) => req<void>(`/tournaments/${id}`, json('DELETE')),
   teams: (id: number | string) => req<Team[]>(`/tournaments/${id}/teams`),
   matches: (id: number | string) => req<Match[]>(`/tournaments/${id}/matches`),
+  scorers: (id: number | string) => req<ScorerOption[]>(`/tournaments/${id}/scorers`),
   standings: (id: number | string) => req<Standings>(`/tournaments/${id}/standings`),
   generateFixtures: (id: number, opts: { shuffle: boolean; double_round_robin: boolean }) =>
     req<Match[]>(`/tournaments/${id}/fixtures`, json('POST', opts)),
   resetFixtures: (id: number) => req<void>(`/tournaments/${id}/fixtures`, json('DELETE')),
   registerTeam: (id: number, body: { team_id: number } | { name: string; players: PlayerInput[] }) =>
     req<Team>(`/tournaments/${id}/teams`, json('POST', body)),
+}
+
+export const organizationsApi = {
+  list: () => req<Organization[]>('/organizations'),
+  members: (id: number) => req<OrganizationMember[]>(`/organizations/${id}/members`),
 }
 
 export const teamsApi = {
@@ -368,6 +515,13 @@ export const notificationsApi = {
   readAll: () => req<{ ok: boolean }>('/notifications/read-all', json('POST')),
 }
 
+export const aiApi = {
+  chat: async (request: AIChatRequest): Promise<AIChatResponse> => {
+    validateAIChatRequest(request)
+    return req<AIChatResponse>('/ai/chat', json('POST', request))
+  },
+}
+
 /* ---------------------------------------------------------------- permissions (UX only; server enforces) */
 
 export const can = {
@@ -376,7 +530,6 @@ export const can = {
   player: (u: User | null) => !!u && (u.role === 'player' || u.role === 'admin'),
   score: (u: User | null) => !!u && u.role === 'scorer',
   admin: (u: User | null) => !!u && u.role === 'admin',
-  ownTournament: (u: User | null, t: Tournament) => !!u && (u.role === 'admin' || u.id === t.organizer.id),
 }
 
 export const STATUS_LABEL: Record<TournamentStatus | TeamStatus | Match['status'], string> = {

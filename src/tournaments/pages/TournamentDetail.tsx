@@ -21,6 +21,7 @@ import { OrganizerPanel } from '../OrganizerPanel'
 import { StandingsView } from '../StandingsView'
 import { TeamCard } from '../TeamCard'
 import { sportImage } from '../TournamentCard'
+import { useTournamentPermissions } from '../useTournamentPermissions'
 
 type Tab = 'overview' | 'teams' | 'fixtures' | 'bracket' | 'table'
 type Bundle = { t: Tournament; teams: Team[]; matches: Match[] }
@@ -82,16 +83,21 @@ function Detail({
 }) {
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>())
   const { user } = useAuth()
-  const owner = can.ownTournament(user, t)
+  const { permissions, error: permissionError } = useTournamentPermissions(t)
   const knockout = t.format === 'knockout'
   const teamsById = useMemo(() => new Map(teams.map((x) => [x.id, x])), [teams])
   const champion = t.champion_team_id ? (teamsById.get(t.champion_team_id)?.name ?? null) : null
   const myTeam = user ? teams.find((x) => x.captain.id === user.id && x.status !== 'rejected') : undefined
-  const canRegister = t.status === 'registration_open' && can.captain(user) && !myTeam && !owner
+  const canRegister =
+    t.status === 'registration_open' &&
+    can.captain(user) &&
+    !myTeam &&
+    !permissions.manageSettings
+  const ownerName = t.owner_organization?.name ?? t.owner_user?.name ?? 'Unknown owner'
 
   const tabs: { key: Tab; label: string }[] = [
     { key: 'overview', label: 'Overview' },
-    { key: 'teams', label: `Teams · ${owner ? teams.length : t.approved_teams}` },
+    { key: 'teams', label: `Teams · ${permissions.viewManagement ? teams.length : t.approved_teams}` },
     { key: 'fixtures', label: 'Fixtures' },
     knockout ? { key: 'bracket', label: 'Bracket' } : { key: 'table', label: 'Table' },
   ]
@@ -135,7 +141,10 @@ function Detail({
                     <MapPin className="size-4" aria-hidden /> {t.venue}
                   </span>
                 ) : null}
-                <span className="opacity-70">by {t.organizer.name}</span>
+                <span className="opacity-70">Created by {t.organizer.name}</span>
+                <span className="opacity-70">
+                  Owned by {t.owner_organization ? `organization ${ownerName}` : ownerName}
+                </span>
               </>
             }
             actions={
@@ -167,6 +176,11 @@ function Detail({
               <RotateCw className="size-3.5" aria-hidden /> Retry
             </button>
           </div>
+        ) : null}
+        {permissionError ? (
+          <ErrorBar>
+            Could not verify tournament management permissions: {permissionError.message}. Management controls are hidden.
+          </ErrorBar>
         ) : null}
         {myTeam ? (
           <div className="flex flex-wrap items-center gap-3 border-2 border-accent bg-accent/10 px-4 py-3">
@@ -219,7 +233,16 @@ function Detail({
         </div>
 
         <div role="tabpanel" id="tournament-tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0} className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">
-          {tab === 'overview' ? <Overview t={t} matches={matches} owner={owner} reload={reload} /> : null}
+          {tab === 'overview' ? (
+            <Overview
+              t={t}
+              matches={matches}
+              canViewManagement={permissions.viewManagement}
+              canManageSettings={permissions.manageSettings}
+              canManageFixtures={permissions.manageFixtures}
+              reload={reload}
+            />
+          ) : null}
           {tab === 'teams' ? (
             teams.length ? (
               <ul className="flex flex-col gap-3">
@@ -228,7 +251,10 @@ function Detail({
                     key={team.id}
                     team={team}
                     onChange={reload}
-                    canReview={owner && (t.status === 'registration_open' || t.status === 'registration_closed')}
+                    canReview={
+                      permissions.manageRegistrations &&
+                      (t.status === 'registration_open' || t.status === 'registration_closed')
+                    }
                   />
                 ))}
               </ul>
@@ -238,7 +264,16 @@ function Detail({
               </Empty>
             )
           ) : null}
-          {tab === 'fixtures' ? <FixtureList matches={matches} knockout={knockout} manage={owner} onChange={reload} /> : null}
+          {tab === 'fixtures' ? (
+            <FixtureList
+              tournamentId={t.id}
+              matches={matches}
+              knockout={knockout}
+              manageFixtures={permissions.manageFixtures}
+              canOverrideScores={permissions.overrideScores}
+              onChange={reload}
+            />
+          ) : null}
           {tab === 'bracket' ? (
             matches.length ? (
               <BracketView matches={matches} champion={champion} />
@@ -253,9 +288,24 @@ function Detail({
   )
 }
 
-function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match[]; owner: boolean; reload: () => void }) {
+function Overview({
+  t,
+  matches,
+  canViewManagement,
+  canManageSettings,
+  canManageFixtures,
+  reload,
+}: {
+  t: Tournament
+  matches: Match[]
+  canViewManagement: boolean
+  canManageSettings: boolean
+  canManageFixtures: boolean
+  reload: () => void
+}) {
   const facts = [
-    { label: 'Organizer', value: t.organizer.name },
+    { label: 'Creator', value: t.organizer.name },
+    { label: 'Owner', value: t.owner_organization?.name ?? t.owner_user?.name ?? 'Unknown owner' },
     { label: 'Teams', value: `${t.approved_teams} / ${t.max_teams}` },
     { label: 'Squad size', value: `${t.min_squad}–${t.max_squad}` },
     t.format === 'league'
@@ -264,7 +314,7 @@ function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match
   ]
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      <div className={cn('flex flex-col gap-6', owner ? 'lg:col-span-7' : 'lg:col-span-12')}>
+      <div className={cn('flex flex-col gap-6', canViewManagement ? 'lg:col-span-7' : 'lg:col-span-12')}>
         <dl className="grid grid-cols-2 gap-px border-2 border-foreground bg-foreground md:grid-cols-4">
           {facts.map((f) => (
             <div key={f.label} className="flex flex-col gap-1 bg-background p-4">
@@ -278,9 +328,15 @@ function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match
           <p className="whitespace-pre-line leading-relaxed">{t.rules || 'No rules posted yet.'}</p>
         </section>
       </div>
-      {owner ? (
+      {canViewManagement ? (
         <div className="lg:col-span-5">
-          <OrganizerPanel t={t} matches={matches} onChange={reload} />
+          <OrganizerPanel
+            t={t}
+            matches={matches}
+            canManageSettings={canManageSettings}
+            canManageFixtures={canManageFixtures}
+            onChange={reload}
+          />
         </div>
       ) : null}
     </div>

@@ -159,3 +159,14 @@ def test_team_players_resolve_from_usernames(client, users):
     assert r.status_code == 201, r.text
     assert r.json()["players"][0]["name"] == "cap1"
     assert r.json()["players"][0]["username"] == "cap1"
+
+
+def test_whitespace_only_player_name_is_rejected(client, users):
+    t = create_tournament(client, users["org"], min_squad=1, max_squad=5)
+    open_registration(client, users["org"], t["id"])
+    r = client.post(
+        f"/api/v1/tournaments/{t['id']}/teams",
+        json={"name": "Blank Player Team", "players": [{"name": "   ", "jersey_number": 1}]},
+        headers=users["cap1"],
+    )
+    assert r.status_code == 422

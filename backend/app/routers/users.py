@@ -41,6 +41,8 @@ def list_users(
     if current.role == Role.organizer and role != Role.scorer:
         raise HTTPException(403, "Organizers can only list scorers")
     query = select(User).order_by(User.created_at)
+    if current.role == Role.organizer:
+        query = query.where(User.is_active.is_(True))
     if role:
         query = query.where(User.role == role)
     return db.scalars(query).all()

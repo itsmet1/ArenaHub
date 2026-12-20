@@ -14,9 +14,11 @@ from sqlalchemy.engine import Engine
 
 from .config import get_settings
 from .database import SessionLocal, engine
+from .middleware import AIRequestBodyLimitMiddleware
 from .migrations import migration_heads
 from .models import Channel
 from .routers import (
+    ai,
     auth,
     channels,
     matches,
@@ -102,12 +104,18 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     app.add_middleware(
+        AIRequestBodyLimitMiddleware,
+        path=f"{API_PREFIX}/ai/chat",
+        max_bytes=ai.MAX_CHAT_BODY_BYTES,
+    )
+    app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
     for r in (
+        ai,
         auth,
         users,
         tournaments,

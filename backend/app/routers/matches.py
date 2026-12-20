@@ -8,7 +8,11 @@ from ..schemas import MatchOut, MatchUpdate, MatchWithTournament, ResultIn
 from ..security import get_current_user, require_roles
 from ..services.fixtures import record_result
 from ..services.notifications import notify, notify_team_captains
-from .common import is_owner, require_owner
+from .common import (
+    TournamentCapability,
+    has_tournament_permission,
+    require_tournament_permission,
+)
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 
@@ -83,14 +87,19 @@ def update_match(
 ):
     """Organizer sets the time, venue, and assigned scorer."""
     m = get_match_or_404(db, match_id)
-    require_owner(user, m.tournament)
+    require_tournament_permission(
+        db,
+        user,
+        m.tournament,
+        TournamentCapability.manage_fixtures,
+    )
     changes = data.model_dump(exclude_unset=True)
     link = f"/tournaments/{m.tournament_id}"
 
     if "scorer_id" in changes and changes["scorer_id"] is not None:
         scorer = db.get(User, changes["scorer_id"])
-        if scorer is None or scorer.role != Role.scorer:
-            raise HTTPException(400, "That user is not a scorer")
+        if scorer is None or scorer.role != Role.scorer or not scorer.is_active:
+            raise HTTPException(400, "That user is not an active scorer")
         if scorer.id != m.scorer_id:
             notify(db, scorer.id, "scorer_assigned",
                    f"You're assigned to score {label(m)} ({m.tournament.name}).", "/scorer")
@@ -113,11 +122,20 @@ def enter_result(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Only the assigned scorer (or the tournament's organizer) can enter a result."""
+    """Only the assigned scorer or a user with score-override permission can enter a result."""
     m = get_match_or_404(db, match_id)
-    if not (is_owner(user, m.tournament) or (user.role == Role.scorer and m.scorer_id == user.id)):
+    can_override_score = has_tournament_permission(
+        db,
+        user,
+        m.tournament,
+        TournamentCapability.override_scores,
+    )
+    is_assigned_scorer = user.role == Role.scorer and m.scorer_id == user.id
+    if not can_override_score and not is_assigned_scorer:
         raise HTTPException(403, "You're not assigned to this match")
     was_completed = m.status == MatchStatus.completed
+    if was_completed and not can_override_score:
+        raise HTTPException(403, "Only a tournament score manager can correct a result")
 
     record_result(db, m, data.home_score, data.away_score, data.winner_team_id)
 

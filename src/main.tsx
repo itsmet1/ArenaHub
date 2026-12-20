@@ -15,6 +15,7 @@ const LiveHub = page(() => import('@/streaming/pages/LiveHub'), (m) => m.LiveHub
 const NewChannel = page(() => import('@/streaming/pages/NewChannel'), (m) => m.NewChannel)
 const Watch = page(() => import('@/streaming/pages/Watch'), (m) => m.Watch)
 const Studio = page(() => import('@/streaming/pages/Studio'), (m) => m.Studio)
+const Assistant = page(() => import('@/ai/pages/Assistant'), (m) => m.Assistant)
 const Login = page(() => import('@/app/pages/Login'), (m) => m.Login)
 const Register = page(() => import('@/app/pages/Register'), (m) => m.Register)
 const AdminUsers = page(() => import('@/app/pages/AdminUsers'), (m) => m.AdminUsers)
@@ -74,6 +75,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="live/new" element={<NewChannel />} />
             <Route path="live/:slug" element={<Watch />} />
             <Route path="studio/:slug" element={<Studio />} />
+            <Route path="assistant" element={<Assistant />} />
             <Route path="login" element={<Login />} />
             <Route path="register" element={<Register />} />
             <Route path="tournaments" element={<TournamentList />} />

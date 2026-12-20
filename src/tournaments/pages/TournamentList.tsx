@@ -1,11 +1,13 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Plus } from 'lucide-react'
-import { can, tournamentsApi, type Category, type TournamentStatus } from '@/lib/api'
+import { tournamentsApi, type Category, type TournamentStatus } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { Container, Empty, Loading, PageHeader, ctaCls, useLoad } from '@/app/kit'
 import { ErrorBar, Page, Segmented, Toggle } from '@/app/ui'
 import { TournamentCard } from '../TournamentCard'
+import { canCreateIndividualTournament } from '../permissions'
+import { useTournamentCreationAccess } from '../useTournamentPermissions'
 
 type StatusFilter = '' | Exclude<TournamentStatus, 'draft' | 'registration_closed'>
 type CategoryFilter = '' | Category
@@ -19,6 +21,11 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 
 export function TournamentList() {
   const { user } = useAuth()
+  const creationAccess = useTournamentCreationAccess(user)
+  const canCreate = canCreateIndividualTournament(user) || creationAccess.organizations.length > 0
+  const canViewMine =
+    canCreateIndividualTournament(user) ||
+    creationAccess.organizations.some((organization) => organization.owner_user_id === user?.id)
   const [params, setParams] = useSearchParams()
   const status = (params.get('status') ?? '') as StatusFilter
   const category = (params.get('category') ?? '') as CategoryFilter
@@ -32,8 +39,8 @@ export function TournamentList() {
   }
 
   const { data, error } = useLoad(
-    () => tournamentsApi.list({ status, category, mine: mine && can.organize(user) }),
-    [status, category, mine, user?.id],
+    () => tournamentsApi.list({ status, category, mine: mine && canViewMine }),
+    [status, category, mine, user?.id, canViewMine],
   )
 
   return (
@@ -49,7 +56,7 @@ export function TournamentList() {
               </>
             }
             actions={
-              can.organize(user) ? (
+              canCreate ? (
                 <Link to="/tournaments/new" className={ctaCls}>
                   <Plus className="size-4" aria-hidden /> New tournament
                 </Link>
@@ -73,7 +80,7 @@ export function TournamentList() {
                 ]}
               />
             </div>
-            {can.organize(user) ? (
+            {canViewMine ? (
               <Toggle label="Only mine (incl. drafts)" checked={mine} onChange={(v) => set('mine', v ? 'true' : '')} />
             ) : null}
           </div>
@@ -81,11 +88,16 @@ export function TournamentList() {
       </div>
 
       <Container>
+        {creationAccess.error ? (
+          <ErrorBar>
+            Could not verify organization access: {creationAccess.error.message} Organization-owned tournaments may be unavailable.
+          </ErrorBar>
+        ) : null}
         {error ? <ErrorBar>{error.message}</ErrorBar> : null}
         {!data && !error ? <Loading /> : null}
         {data && data.length === 0 ? (
           <Empty title="Nothing here yet">
-            {can.organize(user) ? 'Create the first tournament with the button above.' : 'Try another filter, or check back soon.'}
+            {canCreate ? 'Create the first tournament with the button above.' : 'Try another filter, or check back soon.'}
           </Empty>
         ) : null}
         {data && data.length ? (

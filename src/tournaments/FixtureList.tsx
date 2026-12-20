@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { CalendarClock, MapPin, Settings2, UserRound, X } from 'lucide-react'
-import { matchesApi, usersApi, type Match, type User } from '@/lib/api'
+import { matchesApi, tournamentsApi, type Match, type ScorerOption } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } from '@/app/kit'
 import { Btn, ErrorBar, Field, inputCls } from '@/app/ui'
 import { ResultForm } from './ResultForm'
 
-function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: User[]; onSaved: () => void }) {
+function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: ScorerOption[]; onSaved: () => void }) {
   const [when, setWhen] = useState(toInputDateTime(match.scheduled_at))
   const [venue, setVenue] = useState(match.venue ?? '')
   const [scorer, setScorer] = useState(match.scorer ? String(match.scorer.id) : '')
@@ -69,7 +69,8 @@ function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: User
 function MatchRow({
   m,
   knockout,
-  manage,
+  manageFixtures,
+  canOverrideScores,
   open,
   onToggle,
   scorers,
@@ -77,10 +78,11 @@ function MatchRow({
 }: {
   m: Match
   knockout: boolean
-  manage: boolean
+  manageFixtures: boolean
+  canOverrideScores: boolean
   open: boolean
   onToggle: () => void
-  scorers: User[]
+  scorers: ScorerOption[]
   onChange: () => void
 }) {
   const done = m.status === 'completed'
@@ -118,7 +120,7 @@ function MatchRow({
         <span className="flex items-center gap-1.5 opacity-80">
           <UserRound className="size-3.5" aria-hidden /> {m.scorer?.name ?? 'No scorer'}
         </span>
-        {manage ? (
+        {manageFixtures ? (
           <button
             type="button"
             onClick={onToggle}
@@ -131,7 +133,7 @@ function MatchRow({
         ) : null}
       </div>
       <AnimatePresence initial={false}>
-        {manage && open ? (
+        {manageFixtures && open ? (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -140,13 +142,13 @@ function MatchRow({
           >
             <div className="flex flex-col gap-6 border-t-2 border-foreground px-4 py-5 md:px-6">
               <ScheduleForm match={m} scorers={scorers} onSaved={onChange} />
-              <div className="border-t border-dashed border-foreground/40 pt-5">
+              {canOverrideScores ? <div className="border-t border-dashed border-foreground/40 pt-5">
                 {ready ? (
                   <ResultForm key={`${m.id}-${m.status}-${m.home_score}-${m.away_score}`} match={m} knockout={knockout} onSaved={onChange} />
                 ) : (
                   <p className="font-mono text-xs uppercase tracking-widest opacity-60">Result entry opens once both teams are known.</p>
                 )}
-              </div>
+              </div> : null}
             </div>
           </motion.div>
         ) : null}
@@ -155,34 +157,64 @@ function MatchRow({
   )
 }
 
-/** Fixtures grouped by round. The organizer can schedule, assign scorers and enter results. */
+/** Fixtures grouped by round. Scheduling and score overrides use separate capabilities. */
 export function FixtureList({
+  tournamentId,
   matches,
   knockout,
-  manage,
+  manageFixtures,
+  canOverrideScores,
   onChange,
 }: {
+  tournamentId: number
   matches: Match[]
   knockout: boolean
-  manage: boolean
+  manageFixtures: boolean
+  canOverrideScores: boolean
   onChange: () => void
 }) {
   const [open, setOpen] = useState<number | null>(null)
-  const [scorers, setScorers] = useState<User[]>([])
+  const [scorers, setScorers] = useState<ScorerOption[]>([])
+  const [scorerError, setScorerError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (manage) usersApi.list('scorer').then(setScorers, () => {})
-  }, [manage])
+    let active = true
+    if (!manageFixtures) {
+      setScorers([])
+      setScorerError(null)
+      return () => {
+        active = false
+      }
+    }
+
+    tournamentsApi
+      .scorers(tournamentId)
+      .then((users) => {
+        if (active) {
+          setScorers(users)
+          setScorerError(null)
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setScorerError(error instanceof Error ? error.message : 'Unable to load scorers.')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [manageFixtures, tournamentId])
 
   const playable = matches.filter((m) => !m.is_bye)
   if (!playable.length) {
-    return <Empty title="No fixtures yet">The organizer generates them after closing registration.</Empty>
+    return <Empty title="No fixtures yet">A tournament manager generates them after closing registration.</Empty>
   }
   const rounds = new Map<number, Match[]>()
   for (const m of playable) rounds.set(m.round, [...(rounds.get(m.round) ?? []), m])
 
   return (
     <div className="flex flex-col gap-10">
+      {scorerError ? <ErrorBar>{scorerError}</ErrorBar> : null}
       {[...rounds.entries()]
         .sort(([a], [b]) => a - b)
         .map(([round, ms]) => {
@@ -203,7 +235,8 @@ export function FixtureList({
                       key={m.id}
                       m={m}
                       knockout={knockout}
-                      manage={manage}
+                      manageFixtures={manageFixtures}
+                      canOverrideScores={canOverrideScores}
                       open={open === m.id}
                       onToggle={() => setOpen(open === m.id ? null : m.id)}
                       scorers={scorers}
