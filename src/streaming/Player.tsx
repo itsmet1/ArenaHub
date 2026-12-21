@@ -5,6 +5,7 @@ import type { Channel, Recording, Scoreboard } from '@/lib/api'
 import { whepPlay } from '@/lib/webrtc'
 import { cn } from '@/lib/utils'
 import { LiveBadge, SPORT_IMAGE, ViewerBadge, timeAgo } from '@/app/ui'
+import { formatMatchClock, useMatchClock } from '@/lib/matchClock'
 
 type Delivery = 'webrtc' | 'hls'
 type State = 'connecting' | 'playing' | 'buffering'
@@ -33,11 +34,25 @@ function Digit({ value }: { value: number }) {
   )
 }
 
+/** What the overlay's clock box shows: the running match clock, else the period or typed label. */
+function useClockLabel(sb: Scoreboard): string {
+  const seconds = useMatchClock(sb.clock_seconds, sb.clock_running)
+  if (sb.source === 'live' && seconds !== null && (sb.clock_running || (seconds > 0 && !sb.period))) {
+    return formatMatchClock(seconds)
+  }
+  return sb.clock
+}
+
 export function ScoreOverlay({ sb, className }: { sb: Scoreboard; className?: string }) {
+  const clock = useClockLabel(sb)
   if (!sb.visible || !(sb.home_team || sb.away_team)) return null
   return (
     <div className={cn('flex items-stretch font-mono text-sm font-bold md:text-base', className)}>
-      {sb.clock ? <span className="flex items-center bg-primary px-3 text-primary-foreground">{sb.clock}</span> : null}
+      {clock ? (
+        <span className="flex items-center bg-primary px-3 tabular-nums text-primary-foreground" data-testid="overlay-clock">
+          {clock}
+        </span>
+      ) : null}
       <span className="flex items-center gap-3 bg-foreground px-4 py-2 uppercase text-background">
         {sb.home_team || 'Home'}
         <span

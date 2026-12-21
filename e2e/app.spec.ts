@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test'
 
 // Emails the test API "sends" (see e2e/start-api.mjs: ARENAHUB_MAIL_OUTBOX).
 const OUTBOX = fileURLToPath(new URL('../backend/e2e-outbox.txt', import.meta.url))
@@ -264,6 +264,54 @@ test('phone layout has a menu and no sideways scrolling', async () => {
   await expect(page.locator('#app-menu')).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+/** Signed-in API client for one demo account (separate from the shared page's session). */
+async function apiAs(email: string): Promise<{ api: APIRequestContext; headers: Record<string, string> }> {
+  const api = await request.newContext({ baseURL: test.info().project.use.baseURL })
+  const r = await api.post('/api/v1/auth/login', { data: { email, password: 'arena123' } })
+  expect(r.ok()).toBeTruthy()
+  return { api, headers: { Authorization: `Bearer ${(await r.json()).access_token}` } }
+}
+
+test("a scorer's goal reaches a viewer's stream overlay without reloading", async ({ browser }) => {
+  const scorer = await apiAs('scorer@arenahub.dev')
+  const organizer = await apiAs('organizer@arenahub.dev')
+  const assigned = await (await scorer.api.get('/api/v1/matches/assigned', { headers: scorer.headers })).json()
+  const match = assigned.find((m: { status: string; home_team: unknown; away_team: unknown }) =>
+    m.status === 'scheduled' && m.home_team && m.away_team)
+  expect(match).toBeTruthy()
+  const linked = await organizer.api.patch('/api/v1/channels/campus-cup-live', {
+    headers: organizer.headers, data: { match_id: match.id },
+  })
+  expect(linked.ok()).toBeTruthy()
+
+  const viewer = await browser.newPage()
+  await viewer.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
+  await viewer.goto('/live/campus-cup-live')
+  const overlay = viewer.getByLabel(/^Score \d+ to \d+$/)
+  await expect(viewer.getByText(match.home_team.name).first()).toBeVisible()
+
+  const score = (path: string, data?: object) =>
+    scorer.api.post(`/api/v1/matches/${match.id}/${path}`, { headers: scorer.headers, data })
+  expect((await score('start')).ok()).toBeTruthy()
+  expect((await score('clock', { action: 'start' })).ok()).toBeTruthy()
+  await expect(overlay).toHaveAttribute('aria-label', 'Score 0 to 0', { timeout: 2000 })
+  // The match clock runs on in the viewer's browser between updates.
+  const clock = viewer.getByTestId('overlay-clock')
+  await expect(clock).toHaveText(/^00:0\d$/)
+  const first = await clock.textContent()
+  await expect(clock).not.toHaveText(first!, { timeout: 3000 })
+
+  const sent = Date.now()
+  expect((await score('events', { kind: 'goal', team_id: match.home_team.id })).status()).toBe(201)
+  // pushed over the WebSocket: well inside the 3 s poll the page would otherwise fall back to
+  await expect(overlay).toHaveAttribute('aria-label', 'Score 1 to 0', { timeout: 2000 })
+  expect(Date.now() - sent).toBeLessThan(2000)
+
+  await viewer.close()
+  await scorer.api.dispose()
+  await organizer.api.dispose()
 })
 
 test('no browser console errors during the run', async () => {

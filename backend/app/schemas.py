@@ -371,6 +371,12 @@ class Scoreboard(BaseModel):
     clock: str
     # True when the score is the linked fixture's confirmed result rather than typed in the studio.
     official: bool = False
+    # Where the score comes from: "studio" (typed in), "live" (the linked match's scorer) or "official".
+    source: Literal["studio", "live", "official"] = "studio"
+    # Live matches only: the period and the match clock, which viewers run on from this snapshot.
+    period: Optional[str] = None
+    clock_seconds: Optional[int] = None
+    clock_running: bool = False
 
 
 class MatchLink(BaseModel):

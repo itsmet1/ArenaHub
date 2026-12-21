@@ -648,6 +648,8 @@ function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: Chan
 function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
   const sb = channel.scoreboard
   const linked = Boolean(channel.match)
+  // The linked match's scorer (or its confirmed result) drives the score; the studio can't override it.
+  const driven = sb.source !== 'studio'
   const [home, setHome] = useState(sb.home_team)
   const [away, setAway] = useState(sb.away_team)
   const [clock, setClock] = useState(sb.clock)
@@ -683,6 +685,11 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
         <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
           Showing the <strong>official result</strong> confirmed for this fixture.
         </p>
+      ) : sb.source === 'live' ? (
+        <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
+          Showing the <strong>live score</strong> from this fixture's scorer. The score, period and clock follow
+          their console.
+        </p>
       ) : null}
 
       {(['home', 'away'] as const).map((side) => {
@@ -702,13 +709,13 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
               })}
             />
             <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || sb.official} onClick={() => onPatch({ [key]: score - 1 })}>
+              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || driven} onClick={() => onPatch({ [key]: score - 1 })}>
                 <Minus className="size-4" aria-hidden />
               </Btn>
               <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
                 {score}
               </span>
-              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={sb.official} onClick={() => onPatch({ [key]: score + 1 })}>
+              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={driven} onClick={() => onPatch({ [key]: score + 1 })}>
                 <Plus className="size-4" aria-hidden />
               </Btn>
             </div>
@@ -716,26 +723,30 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
         )
       })}
 
-      <Field label="Clock / period">
-        <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        {CLOCK_PRESETS[channel.sport].map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => onPatch({ clock_label: p })}
-            className={cn(
-              'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
-              sb.clock === p && 'bg-primary',
-            )}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
+      {driven ? null : (
+        <>
+          <Field label="Clock / period">
+            <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            {CLOCK_PRESETS[channel.sport].map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onPatch({ clock_label: p })}
+                className={cn(
+                  'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
+                  sb.clock === p && 'bg-primary',
+                )}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <Toggle label="Show on stream" checked={sb.visible} onChange={(v) => onPatch({ scoreboard_visible: v })} />
-      <Btn variant="ghost" disabled={sb.official} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
+      <Btn variant="ghost" disabled={driven} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
         Reset score
       </Btn>
     </section>

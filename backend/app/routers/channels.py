@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
 from ..database import get_db
+from ..services import scoring
 from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import (
     Channel,
@@ -61,8 +62,9 @@ def match_link(m: Match) -> MatchLink:
 
 
 def scoreboard_for(ch: Channel) -> Scoreboard:
-    """The overlay. A linked fixture supplies the team names; once its result is confirmed, the
-    official score replaces the one typed in the studio (live goal events are a later sprint)."""
+    """The overlay. A linked fixture supplies the team names. While its scorer is scoring it live
+    (or the result waits for confirmation), the live score, period and clock replace the ones typed
+    in the studio; once the result is confirmed, the official score does."""
     board = Scoreboard(
         visible=ch.scoreboard_visible,
         home_team=ch.home_team,
@@ -77,6 +79,16 @@ def scoreboard_for(ch: Channel) -> Scoreboard:
         board.away_team = m.away_team.name if m.away_team else "TBD"
         if m.status == MatchStatus.completed and m.home_score is not None and m.away_score is not None:
             board.home_score, board.away_score, board.official = m.home_score, m.away_score, True
+            board.source = "official"
+        elif m.status in (MatchStatus.live, MatchStatus.finished):
+            board.home_score, board.away_score = m.home_score or 0, m.away_score or 0
+            board.source = "live"
+            board.period = m.period
+            rules = scoring.rules_of(m)
+            if rules is not None and rules.uses_clock:
+                board.clock_seconds = scoring.clock_now(m)
+                board.clock_running = m.clock_started_at is not None
+            board.clock = m.period or ("Full-time" if m.status == MatchStatus.finished else "")
     return board
 
 

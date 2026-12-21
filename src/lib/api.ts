@@ -18,6 +18,12 @@ export type Scoreboard = {
   clock: string
   /** The score is the linked fixture's confirmed result (not typed in the studio). */
   official: boolean
+  /** studio: typed in the studio · live: the linked match's scorer · official: the confirmed result */
+  source: 'studio' | 'live' | 'official'
+  /** Live matches: the period, and a clock snapshot that runs on locally (null: no clock). */
+  period: string | null
+  clock_seconds: number | null
+  clock_running: boolean
 }
 
 /** The fixture a stream shows. */
