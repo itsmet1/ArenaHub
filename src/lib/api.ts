@@ -410,11 +410,17 @@ export type EventKindInfo = {
   scores: boolean
   /** The point goes to the other team (own goal). */
   for_opponent: boolean
+  /** Allowed values for this kind (cricket: runs 0–6, a wide 1–5, ...); empty: the rule set's values. */
+  values: number[]
+  /** Cricket: counts as one of the over's six balls. */
+  legal_ball: boolean
+  /** Cricket: a wicket falls. */
+  wicket: boolean
 }
 
 /** A sport's live-scoring rules, as the server describes them. */
 export type SportRules = {
-  key: 'football' | 'esports' | 'points'
+  key: 'football' | 'esports' | 'points' | 'cricket'
   score_unit: string
   uses_clock: boolean
   /** Fixed period names; empty means any short text ("Map 2", "Q3", "Set 2"). */
@@ -578,8 +584,9 @@ export const matchesApi = {
   clock: (id: number, body: { action: 'start' | 'stop' | 'set'; seconds?: number }, version?: number) =>
     req<MatchLive>(`/matches/${id}/clock`, ifMatch(json('POST', body), version)),
   finish: (id: number, version?: number) => req<MatchLive>(`/matches/${id}/finish`, ifMatch(json('POST'), version)),
-  confirm: (id: number, winnerTeamId?: number | null, version?: number) =>
-    req<MatchLive>(`/matches/${id}/confirm`, ifMatch(json('POST', { winner_team_id: winnerTeamId ?? null }), version)),
+  /** `noResult`: cricket leagues only, for a match abandoned part-way (e.g. rain). */
+  confirm: (id: number, winnerTeamId?: number | null, version?: number, noResult = false) =>
+    req<MatchLive>(`/matches/${id}/confirm`, ifMatch(json('POST', { winner_team_id: winnerTeamId ?? null, no_result: noResult }), version)),
 }
 
 export const usersApi = {

@@ -18,6 +18,8 @@ import { Btn, ErrorBar, Page, inputCls, usePoll } from '@/app/ui'
 import { useEventQueue } from '../live/useEventQueue'
 import { minuteAt, scoreWith } from '../live/score'
 import { Timeline } from '../live/Timeline'
+import { CricketPad } from '../live/CricketPad'
+import { cricketState, scoreText } from '../live/cricketLive'
 
 /** /scorer/matches/:id — the live scoring console, built for a phone held at the touchline. */
 export function ScoreMatch() {
@@ -75,6 +77,7 @@ function Console() {
   const [home, away] = scoreWith(m, queue.pending)
   const teamOf = (side: Side) => (side === 'home' ? m.home_team : m.away_team)
   const playersOf = (side: Side) => (side === 'home' ? m.home_players : m.away_players)
+  const cricket = rules?.key === 'cricket' ? cricketState(m, queue.pending, 'home') : null
 
   const record = (kind: EventKindInfo, side: Side | null, extra: { value?: number; player?: RosterPlayer | null; period?: string } = {}) => {
     navigator.vibrate?.(25)
@@ -113,14 +116,20 @@ function Console() {
         <section aria-label="Score" className="flex flex-col gap-3 bg-foreground p-4 text-background md:p-6">
           <div className="flex items-center justify-between">
             <StatusBadge status={m.status} />
-            <span className="font-mono text-xs uppercase tracking-widest opacity-80">{m.period ?? (live ? 'No period set' : '')}</span>
+            <span className="font-mono text-xs uppercase tracking-widest opacity-80">{m.period ?? (live ? (cricket ? '1st innings' : 'No period set') : '')}</span>
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <span className="text-right text-lg font-bold uppercase leading-tight md:text-2xl">{m.home_team?.name ?? 'TBD'}</span>
+            <span className="text-right text-lg font-bold uppercase leading-tight md:text-2xl">
+              {m.home_team?.name ?? 'TBD'}
+              {cricket ? <span className="block font-mono text-xs tracking-widest opacity-80">{scoreText(cricket.figures.home)}</span> : null}
+            </span>
             <span className="display px-2 text-6xl text-primary tabular-nums md:text-7xl" aria-live="polite" data-testid="console-score">
               {home}–{away}
             </span>
-            <span className="text-lg font-bold uppercase leading-tight md:text-2xl">{m.away_team?.name ?? 'TBD'}</span>
+            <span className="text-lg font-bold uppercase leading-tight md:text-2xl">
+              {m.away_team?.name ?? 'TBD'}
+              {cricket ? <span className="block font-mono text-xs tracking-widest opacity-80">{scoreText(cricket.figures.away)}</span> : null}
+            </span>
           </div>
           {rules?.uses_clock && m.status !== 'scheduled' ? (
             <ClockBar m={m} seconds={clock ?? 0} busy={busy} controls={live} onRun={run} />
@@ -153,12 +162,28 @@ function Console() {
           </Btn>
         ) : live ? (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              {(['home', 'away'] as const).map((side) => (
-                <TeamPad key={side} name={teamOf(side)?.name ?? ''} kinds={rules.kinds} values={rules.values} onTap={(k, v) => tap(k, side, v)} />
-              ))}
-            </div>
-            <PeriodBar m={m} onSet={(period) => record(rules.kinds.find((k) => k.kind === 'period')!, null, { period })} />
+            {rules.key === 'cricket' ? (
+              <CricketPad
+                m={m}
+                pending={queue.pending}
+                disabled={busy}
+                onBall={(kind, side, value, ballsAfter) => {
+                  navigator.vibrate?.(25)
+                  // The server counts the balls itself; this only labels the ball while it waits to send.
+                  queue.enqueue({ kind, team_id: teamOf(side)!.id, player_id: null, value, period: null, minute: ballsAfter })
+                }}
+                onPeriod={(period) => record(rules.kinds.find((k) => k.kind === 'period')!, null, { period })}
+              />
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  {(['home', 'away'] as const).map((side) => (
+                    <TeamPad key={side} name={teamOf(side)?.name ?? ''} kinds={rules.kinds} values={rules.values} onTap={(k, v) => tap(k, side, v)} />
+                  ))}
+                </div>
+                <PeriodBar m={m} onSet={(period) => record(rules.kinds.find((k) => k.kind === 'period')!, null, { period })} />
+              </>
+            )}
             <div className="flex flex-wrap gap-3">
               <Btn className="flex-1" disabled={busy || (!queue.pending.length && !lastStored)} onClick={undoLast}>
                 <Undo2 className="size-4" aria-hidden /> Undo last

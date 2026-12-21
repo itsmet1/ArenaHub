@@ -12,7 +12,7 @@ from ..models import Match, MatchStatus, TournamentFormat
 from ..schemas import ResultIn
 from .fixtures import finish_league_if_done, record_result
 from .nrr import ALL_OUT, BALLS_PER_OVER, balls_from_overs, overs_from_balls
-from .sports import DEFAULT_OVERS
+from .sports import DEFAULT_OVERS, INNINGS_BREAK, PERIOD, SECOND_INNINGS, SportRules
 
 
 def quota_balls(match: Match) -> int:
@@ -107,3 +107,84 @@ def result_text(match: Match) -> str | None:
     text = f"{winner.name} won by {_plural(ALL_OUT - second_wickets, 'wicket')}"
     left = quota_balls(match) - second_balls
     return f"{text} ({_plural(left, 'ball')} left)" if left > 0 else text
+
+
+# ---------- live scoring ----------
+# The team on a cricket event is the batting side. Wickets, legal balls and who batted first are
+# worked out from the events that aren't voided, the same way the runs are, so undo stays correct.
+
+def _side_of(m: Match, team_id: int | None) -> str | None:
+    return "home" if team_id == m.home_team_id else "away" if team_id == m.away_team_id else None
+
+
+def recompute_live(m: Match, rules: SportRules) -> None:
+    """Set wickets, balls and the batting order from the live events (runs come from rules.score)."""
+    wickets = {"home": 0, "away": 0}
+    balls = {"home": 0, "away": 0}
+    first = None
+    for e in m.events:
+        spec = rules.all_kinds.get(e.kind)
+        side = _side_of(m, e.team_id)
+        if e.voided_at is not None or spec is None or side is None:
+            continue
+        first = first or e.team_id
+        balls[side] += spec.legal_ball
+        wickets[side] += spec.wicket
+    m.home_wickets, m.away_wickets = wickets["home"], wickets["away"]
+    m.home_balls, m.away_balls = balls["home"], balls["away"]
+    m.batted_first_team_id = first
+    m.no_result = False
+
+
+def check_delivery(m: Match, rules: SportRules, kind: str, side: str | None) -> int | None:
+    """Refuse a ball that can't happen; return the innings' legal balls once it's bowled.
+
+    The 1st innings belongs to whoever faces the first ball; in the 2nd innings only the other
+    side bats. An innings ends at 10 wickets or when its overs are used up, and a chase ends once
+    the target is passed.
+    """
+    spec = rules.all_kinds.get(kind)
+    if spec is None or side is None or kind == PERIOD:
+        return None
+    team = m.home_team if side == "home" else m.away_team
+    if m.period == INNINGS_BREAK:
+        raise HTTPException(400, "It's the innings break. Start the 2nd innings first.")
+    first = _side_of(m, m.batted_first_team_id)
+    other = {"home": "away", "away": "home"}
+    if m.period == SECOND_INNINGS:
+        if first is None:
+            raise HTTPException(400, "The 1st innings hasn't had a ball yet")
+        if side == first:
+            raise HTTPException(400, f"{team.name} batted in the 1st innings. In the 2nd innings "
+                                     f"{(m.home_team if other[first] == 'home' else m.away_team).name} bats.")
+    elif first is not None and side != first:
+        raise HTTPException(400, f"It's the 1st innings and {team.name} isn't batting. "
+                                 "Start the 2nd innings to switch.")
+
+    wickets = m.home_wickets if side == "home" else m.away_wickets
+    balls = m.home_balls if side == "home" else m.away_balls
+    wickets, balls = wickets or 0, balls or 0
+    if wickets >= ALL_OUT:
+        raise HTTPException(400, f"{team.name} are all out")
+    if balls >= quota_balls(m):
+        raise HTTPException(400, f"{team.name} have used all {overs_from_balls(quota_balls(m))} overs")
+    if m.period == SECOND_INNINGS:
+        runs = m.home_score if side == "home" else m.away_score
+        target = m.away_score if side == "home" else m.home_score
+        if (runs or 0) > (target or 0):
+            raise HTTPException(400, f"{team.name} have already passed the target")
+    return balls + spec.legal_ball
+
+
+def innings_over(m: Match, side: str) -> bool:
+    """All out, overs used up, or (batting second) past the target."""
+    wickets = (m.home_wickets if side == "home" else m.away_wickets) or 0
+    balls = (m.home_balls if side == "home" else m.away_balls) or 0
+    if wickets >= ALL_OUT or balls >= quota_balls(m):
+        return True
+    first = _side_of(m, m.batted_first_team_id)
+    if first is not None and side != first:
+        runs = (m.home_score if side == "home" else m.away_score) or 0
+        target = (m.away_score if side == "home" else m.home_score) or 0
+        return runs > target
+    return False

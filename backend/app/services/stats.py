@@ -10,13 +10,15 @@ from sqlalchemy.orm import Session
 
 from ..models import Match, MatchEvent, Tournament
 from ..schemas import PlayerStat, StatsOut, TeamCards
-from .sports import rules_for
+from .sports import is_cricket, rules_for
 
 TOP = 10
 
 
 def compute_stats(db: Session, tournament: Tournament) -> StatsOut:
     rules = rules_for(tournament.sport, tournament.category)
+    if is_cricket(tournament.sport):
+        rules = None  # cricket events don't name the batter, so there are no player tables yet
     if rules is None:
         return StatsOut(score_unit=None, top_scorers=[], cards=[], matches_with_events=0)
     events = db.scalars(

@@ -295,7 +295,7 @@ class EventIn(BaseModel):
     kind: str = Field(min_length=1, max_length=20)  # e.g. "goal", "yellow", "map_win", "point", "period"
     team_id: int | None = None
     player_id: int | None = None
-    value: int = Field(default=1, ge=1, le=10)  # points sports: 1, 2 or 3
+    value: int = Field(default=1, ge=0, le=10)  # points sports: 1, 2 or 3; cricket runs: 0 (a dot ball) to 7
     minute: int | None = Field(default=None, ge=0, le=300)  # filled from the match clock when left out
     period: str | None = Field(default=None, max_length=20)  # only for kind "period"
     # Set by the scorer's device; sending the same id again returns the first event instead of a copy.
@@ -308,8 +308,9 @@ class ClockIn(BaseModel):
 
 
 class ConfirmIn(BaseModel):
-    # Knockout only, when the score is level (e.g. decided on penalties).
+    # Knockout only, when the score is level (e.g. decided on penalties or a super over).
     winner_team_id: int | None = None
+    no_result: bool = False  # cricket league only: abandoned, e.g. rain stopped play
 
 
 class EventOut(ORM):

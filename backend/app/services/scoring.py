@@ -16,7 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import Match, MatchEvent, MatchStatus, Player, Role, TournamentStatus, User
-from .sports import PERIOD, SportRules, rules_for
+from . import cricket
+from .sports import CRICKET, PERIOD, SportRules, rules_for
 
 
 def _now() -> datetime:
@@ -94,6 +95,8 @@ def recompute(m: Match, rules: SportRules) -> None:
     m.home_score, m.away_score = rules.score((e.kind, _side(m, e.team_id), e.value) for e in live)
     periods = [e.period for e in live if e.kind == PERIOD]
     m.period = periods[-1] if periods else None
+    if rules.key == CRICKET:
+        cricket.recompute_live(m, rules)
 
 
 def _bump(m: Match) -> None:
@@ -138,6 +141,10 @@ def add_event(db: Session, m: Match, user: User, *, kind: str, team_id: Optional
         rules.validate(kind, side, value, period, has_player=player_id is not None)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+
+    if rules.key == CRICKET:
+        # Cricket's "minute" is the innings' legal balls once this one is bowled (111 = 18.3 overs).
+        minute = cricket.check_delivery(m, rules, kind, side)
 
     player_name = None
     if player_id is not None:

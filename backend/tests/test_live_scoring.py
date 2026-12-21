@@ -219,13 +219,6 @@ def test_basketball_points_come_in_ones_twos_and_threes(client, users):
     assert client.get(f"{API}/matches/{m['id']}").json()["home_score"] == 6
 
 
-def test_cricket_keeps_the_result_form(client, users):
-    _, matches = live_setup(client, users, sport="cricket")
-    r = post(client, users, matches[0]["id"], "start")
-    assert r.status_code == 400 and "Enter the result" in r.json()["detail"]
-    assert client.get(f"{API}/matches/{matches[0]['id']}").json()["rules"] is None
-
-
 def test_knockout_draw_needs_a_winner_to_confirm(client, users):
     _, matches = live_setup(client, users)
     m = matches[0]

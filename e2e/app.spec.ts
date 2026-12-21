@@ -606,6 +606,74 @@ test('organizer enters a cricket scorecard and the table ranks by net run rate',
   await org.api.dispose()
 })
 
+test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal, and the chase', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const scorerApi = await apiAs('scorer@arenahub.dev')
+  const { t, fixtures } = await tournamentWithFixtures(
+    org,
+    { name: 'Lunchtime Single Over', sport: 'cricket', format: 'league', overs_per_innings: 1 },
+    ['cs', 'eee'],
+    (dept) => `${dept.toUpperCase()} Sixers`,
+  )
+  const m = fixtures[0]
+  const [home, away] = [m.home_team.name, m.away_team.name]
+  const scorerId = (await (await scorerApi.api.get('/api/v1/auth/me', { headers: scorerApi.headers })).json()).id
+  expect((await org.api.patch(`/api/v1/matches/${m.id}`, { headers: org.headers, data: { scorer_id: scorerId } })).ok()).toBeTruthy()
+
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const phone = await context.newPage()
+  phone.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(phone, 'scorer@arenahub.dev')
+  await phone.goto(`/scorer/matches/${m.id}`)
+  await phone.getByRole('button', { name: 'Start match' }).click()
+  const innings = phone.getByTestId('console-innings')
+  const sync = phone.getByRole('status').filter({ hasText: /sync|Connected|Offline|Sending/ })
+  await expect(innings).toHaveText('0/0 (0.0)')
+
+  // Home opens: 4, 6, a wide with a run (2), a wicket, 1 ...
+  await phone.getByRole('button', { name: `4 runs for ${home}` }).click()
+  await phone.getByRole('button', { name: `6 runs for ${home}` }).click()
+  await phone.getByRole('button', { name: `Wide for ${home}` }).click()
+  await phone.getByRole('dialog').getByRole('button', { name: 'Wd +1' }).click()
+  await phone.getByRole('button', { name: `Wicket for ${home}` }).click()
+  await phone.getByRole('button', { name: `1 runs for ${home}` }).click()
+  await expect(innings).toHaveText('13/1 (0.4)')
+  await expect(phone.getByRole('list', { name: 'This over' })).toHaveText(/4.*6.*Wd\+1.*W.*1/)
+
+  // ... a four with no signal, kept on the phone and sent when it's back, then a dot ball.
+  await context.setOffline(true)
+  await phone.getByRole('button', { name: `4 runs for ${home}` }).click()
+  await expect(innings).toHaveText('17/1 (0.5)')
+  await expect(sync).toContainText('1 waiting to send', { timeout: 5000 })
+  await context.setOffline(false)
+  await expect(sync).not.toContainText('waiting', { timeout: 12_000 })
+  await phone.getByRole('button', { name: `Dot ball for ${home}` }).click()
+  await expect(innings).toHaveText('17/1 (1.0)')
+  await expect(phone.getByText(`${home}'s overs are done.`)).toBeVisible()
+  await expect(phone.getByRole('button', { name: `6 runs for ${home}` })).toBeDisabled()
+
+  await phone.getByRole('button', { name: 'Start 2nd innings' }).click()
+  await expect(phone.getByTestId('console-target')).toHaveText('Target 18 · need 18 from 6 balls')
+  for (let i = 0; i < 3; i++) await phone.getByRole('button', { name: `6 runs for ${away}` }).click()
+  await expect(phone.getByText(`${away} reached the target.`)).toBeVisible()
+  await expect(phone.getByRole('region', { name: 'Timeline' })).toContainText('0.3')
+  await phone.getByRole('button', { name: 'Finish match' }).click()
+  await phone.getByRole('button', { name: 'Yes, finish' }).click()
+  await expect(phone.getByText('Awaiting confirmation')).toBeVisible()
+  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  expect((await org.api.post(`/api/v1/matches/${m.id}/confirm`, { headers: org.headers, data: {} })).ok()).toBeTruthy()
+  await phone.goto(`/matches/${m.id}`)
+  await expect(phone.getByTestId('result-text')).toHaveText(`${away} won by 10 wickets (3 balls left)`)
+  await phone.goto(`/tournaments/${t.id}?tab=table`)
+  await expect(phone.getByRole('table').getByRole('row').nth(1)).toContainText(away)
+
+  await context.close()
+  await org.api.dispose()
+  await scorerApi.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

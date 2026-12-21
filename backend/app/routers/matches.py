@@ -270,7 +270,12 @@ def confirm_match(match_id: int, response: Response, data: ConfirmIn | None = No
     scoring.check_version(m, if_match)
     if m.status != MatchStatus.finished:
         raise HTTPException(409, "Only a finished match can be confirmed")
-    record_result(db, m, m.home_score or 0, m.away_score or 0, data.winner_team_id if data else None)
+    if data and data.no_result:
+        if not is_cricket(m.tournament.sport):
+            raise HTTPException(400, "Only cricket matches can end with no result")
+        record_cricket_result(db, m, ResultIn(no_result=True))
+    else:
+        record_result(db, m, m.home_score or 0, m.away_score or 0, data.winner_team_id if data else None)
     m.version += 1
     announce_result(db, m, corrected=False)
     db.commit()
