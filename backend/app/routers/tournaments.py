@@ -30,6 +30,7 @@ from ..schemas import (
 )
 from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
+from ..services.groups import is_groups, settings_problem
 from ..services.notifications import approved_teams, notify, notify_team_captains
 from ..services.standings import compute_standings
 from ..services.sports import is_cricket
@@ -114,6 +115,20 @@ def update_tournament(
             raise HTTPException(400, "Overs per innings only applies to cricket")
         if any(m.status != MatchStatus.scheduled and not m.is_bye for m in t.matches):
             raise HTTPException(400, "Overs per innings can't change once a match has been played")
+    group_fields = {"group_count", "advance_per_group"} & changes.keys()
+    if any(changes[f] != getattr(t, f) for f in group_fields):
+        if not is_groups(t):
+            raise HTTPException(400, "Groups and teams going through only apply to the groups format")
+        if t.matches:
+            raise HTTPException(400, "The groups are drawn; reset the fixtures to change them")
+    if is_groups(t) and (group_fields or "max_teams" in changes):
+        problem = settings_problem(
+            changes.get("group_count", t.group_count),
+            changes.get("advance_per_group", t.advance_per_group),
+            changes.get("max_teams", t.max_teams),
+        )
+        if problem:
+            raise HTTPException(400, problem)
     for field, value in changes.items():
         setattr(t, field, value)
     db.commit()

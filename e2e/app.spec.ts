@@ -149,6 +149,23 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   const facts = page.locator('dl').first()
   await expect(facts.getByText('Overs per innings')).toBeVisible()
   await expect(facts.getByText('2 · 1 · 0')).toBeVisible()
+
+  // Groups + knockout: the groups must fit the team limit.
+  await page.goto('/tournaments/new')
+  await page.getByLabel('Name').fill('Freshers Futsal')
+  await page.getByRole('button', { name: 'Groups' }).click()
+  await expect(page.getByLabel('Groups', { exact: true })).toHaveValue('2')
+  await expect(page.getByLabel('Go through per group')).toHaveValue('2')
+  await expect(page.getByText('Group points')).toBeVisible()
+  await page.getByLabel('Groups', { exact: true }).fill('4')
+  await page.getByLabel('Min squad').fill('1')
+  await page.getByRole('button', { name: /create draft/i }).click()
+  await expect(page.getByText(/need room for at least 12 teams/)).toBeVisible()
+  await page.getByLabel('Groups', { exact: true }).fill('2')
+  await page.getByRole('button', { name: /create draft/i }).click()
+  await page.waitForURL(/\/tournaments\/\d+$/)
+  await expect(page.getByText(/Groups \+ knockout/).first()).toBeVisible()
+  await expect(page.locator('dl').first().getByText('2 · top 2')).toBeVisible()
   await page.goto('/tournaments') // a draft is hidden once signed out: leave it before logging out
   await logout()
 })

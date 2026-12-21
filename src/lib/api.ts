@@ -295,7 +295,8 @@ export type TournamentStatus = 'draft' | 'registration_open' | 'registration_clo
 // scheduled → live (being scored) → finished (waiting for the organizer) → completed (confirmed)
 export type MatchStatus = 'scheduled' | 'live' | 'finished' | 'completed'
 export type TeamStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested'
-export type Format = 'knockout' | 'league'
+/** groups = round-robin groups, then a knockout between the teams that go through. */
+export type Format = 'knockout' | 'league' | 'groups'
 export type Category = 'sports' | 'esports'
 
 export type Tournament = {
@@ -317,6 +318,9 @@ export type Tournament = {
   points_loss: number
   /** Cricket only; null for other sports. */
   overs_per_innings: number | null
+  /** Groups format only; null otherwise. */
+  group_count: number | null
+  advance_per_group: number | null
   organizer: UserBrief
   champion_team_id: number | null
   approved_teams: number
@@ -340,6 +344,8 @@ export type TournamentInput = {
   points_draw: number
   points_loss: number
   overs_per_innings?: number | null
+  group_count?: number | null
+  advance_per_group?: number | null
 }
 
 export type Player = { id: number; name: string; username: string | null; jersey_number: number | null; position: string | null; member_status: 'pending' | 'accepted' | 'declined' }
@@ -352,6 +358,8 @@ export type Team = {
   name: string
   status: TeamStatus
   review_note: string | null
+  /** Groups format: the group the team was drawn into ("A", "B", ...). */
+  group_label: string | null
   captain: UserBrief
   players: Player[]
   created_at: string
@@ -376,6 +384,11 @@ export type Match = {
   venue: string | null
   scorer: UserBrief | null
   next_match_id: number | null
+  /** Groups format: the group of a group-stage match (null = knockout match). */
+  group_label: string | null
+  /** Groups format: where an empty knockout slot is filled from ("A1" = Group A winner). */
+  home_from: string | null
+  away_from: string | null
   /** Cricket only (null otherwise). Runs are home_score / away_score; balls are legal deliveries. */
   home_wickets: number | null
   away_wickets: number | null
@@ -641,5 +654,12 @@ export const isCricket = (sport: string | null | undefined) => (sport ?? '').tri
 export const CRICKET_POINTS = { win: 2, draw: 1, loss: 0 }
 export const DEFAULT_POINTS = { win: 3, draw: 1, loss: 0 }
 export const DEFAULT_OVERS = 20
+
+export const FORMAT_LABEL: Record<Format, string> = { knockout: 'Knockout', league: 'League', groups: 'Groups + knockout' }
+/** Defaults the API also applies for the groups format. */
+export const DEFAULT_GROUPS = 2
+export const DEFAULT_ADVANCE = 2
+/** Every group needs at least one team more than it sends through. */
+export const minTeamsForGroups = (groups: number, advance: number) => groups * (advance + 1)
 
 export const sportLabel = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())

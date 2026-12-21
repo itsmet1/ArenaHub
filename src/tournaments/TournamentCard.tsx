@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, MapPin } from 'lucide-react'
-import { sportLabel, type Tournament } from '@/lib/api'
+import { FORMAT_LABEL, sportLabel, type Tournament } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { StatusBadge, formatDate } from '@/app/kit'
 import { SPORT_IMAGE } from '@/app/ui'
@@ -31,7 +31,7 @@ export function TournamentCard({ t }: { t: Tournament }) {
           <StatusBadge status={t.status} className={t.status === 'registration_closed' || t.status === 'draft' ? 'bg-background text-foreground' : ''} />
         </div>
         <span className="absolute bottom-3 left-3 bg-foreground px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-background">
-          {t.format === 'knockout' ? 'Knockout' : 'League'}
+          {FORMAT_LABEL[t.format]}
         </span>
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">

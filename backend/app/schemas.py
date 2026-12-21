@@ -78,6 +78,9 @@ class TournamentIn(BaseModel):
     points_loss: int = Field(default=0, ge=0, le=10)
     # Cricket only (left out: 20). Ignored for other sports.
     overs_per_innings: int | None = Field(default=None, ge=1, le=50)
+    # Groups format only (left out: 2 groups, 2 going through from each). Ignored for other formats.
+    group_count: int | None = Field(default=None, ge=2, le=8)
+    advance_per_group: int | None = Field(default=None, ge=1, le=4)
 
     @model_validator(mode="after")
     def check_squad(self):
@@ -99,6 +102,20 @@ class TournamentIn(BaseModel):
             self.points_win, self.points_draw, self.points_loss = CRICKET_POINTS
         return self
 
+    @model_validator(mode="after")
+    def group_defaults(self):
+        from .services.groups import DEFAULT_ADVANCE, DEFAULT_GROUPS, settings_problem
+
+        if self.format != TournamentFormat.groups:
+            self.group_count = self.advance_per_group = None
+            return self
+        self.group_count = self.group_count or DEFAULT_GROUPS
+        self.advance_per_group = self.advance_per_group or DEFAULT_ADVANCE
+        problem = settings_problem(self.group_count, self.advance_per_group, self.max_teams)
+        if problem:
+            raise ValueError(problem)
+        return self
+
 
 class TournamentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=3, max_length=150)
@@ -108,8 +125,10 @@ class TournamentUpdate(BaseModel):
     rules: str | None = None
     max_teams: int | None = Field(default=None, ge=2, le=64)
     overs_per_innings: int | None = Field(default=None, ge=1, le=50)  # cricket only
+    group_count: int | None = Field(default=None, ge=2, le=8)  # groups format only
+    advance_per_group: int | None = Field(default=None, ge=1, le=4)  # groups format only
 
-    @field_validator("name", "max_teams", "overs_per_innings")
+    @field_validator("name", "max_teams", "overs_per_innings", "group_count", "advance_per_group")
     @classmethod
     def _not_null(cls, v):
         # Leaving a field out means "don't change it"; an explicit null can't clear a required field.
@@ -140,6 +159,8 @@ class TournamentOut(ORM):
     points_draw: int
     points_loss: int
     overs_per_innings: int | None
+    group_count: int | None = None
+    advance_per_group: int | None = None
     organizer: UserBrief
     champion_team_id: int | None
     approved_teams: int = 0
@@ -199,6 +220,7 @@ class TeamOut(ORM):
     name: str
     status: TeamStatus
     review_note: str | None
+    group_label: str | None = None
     captain: UserBrief
     players: list[PlayerOut]
     created_at: datetime
@@ -227,6 +249,11 @@ class MatchOut(ORM):
     venue: str | None
     scorer: UserBrief | None
     next_match_id: int | None
+    # Groups format: the group of a group-stage match (null = knockout), and where an empty knockout
+    # slot is filled from once the groups finish ("A1" = Group A winner, "B2" = Group B runner-up).
+    group_label: str | None = None
+    home_from: str | None = None
+    away_from: str | None = None
     # Cricket only (null otherwise): runs are the scores above; balls are legal deliveries.
     home_wickets: int | None = None
     away_wickets: int | None = None

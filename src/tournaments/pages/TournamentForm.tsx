@@ -3,9 +3,13 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import {
   CRICKET_POINTS,
+  DEFAULT_ADVANCE,
+  DEFAULT_GROUPS,
   DEFAULT_OVERS,
   DEFAULT_POINTS,
+  FORMAT_LABEL,
   can,
+  minTeamsForGroups,
   isCricket,
   sportLabel,
   tournamentsApi,
@@ -81,6 +85,9 @@ function Form() {
     setPointsEdited(true)
   }
   const [overs, setOvers] = useState(DEFAULT_OVERS)
+  const [groups, setGroups] = useState(DEFAULT_GROUPS)
+  const [advance, setAdvance] = useState(DEFAULT_ADVANCE)
+  const grouped = format === 'groups'
   const cricket = isCricket(sport)
   const chooseSport = (s: string) => {
     setSport(s)
@@ -94,6 +101,11 @@ function Form() {
     e.preventDefault()
     if (minSquad > maxSquad) return setError('Minimum squad size is larger than the maximum.')
     if (start && end && end < start) return setError('The end date is before the start date.')
+    if (grouped && maxTeams < minTeamsForGroups(groups, advance)) {
+      return setError(
+        `${groups} groups with ${advance} going through from each need room for at least ${minTeamsForGroups(groups, advance)} teams. Raise the team limit or use fewer groups.`,
+      )
+    }
     setBusy(true)
     setError(null)
     try {
@@ -113,6 +125,8 @@ function Form() {
         points_draw: points.draw,
         points_loss: points.loss,
         overs_per_innings: cricket ? overs : null,
+        group_count: grouped ? groups : null,
+        advance_per_group: grouped ? advance : null,
       })
       nav(`/tournaments/${t.id}`)
     } catch (err) {
@@ -143,7 +157,7 @@ function Form() {
               <div className="absolute inset-0 bg-primary opacity-30 mix-blend-multiply" aria-hidden />
               <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-foreground/85 p-4 text-background">
                 <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">
-                  {category} · {sportLabel(sport)} · {format}
+                  {category} · {sportLabel(sport)} · {FORMAT_LABEL[format]}
                 </span>
                 <span className="display text-4xl">{name || 'Your tournament'}</span>
               </div>
@@ -189,6 +203,7 @@ function Form() {
                   options={[
                     { value: 'knockout', label: 'Knockout' },
                     { value: 'league', label: 'League' },
+                    { value: 'groups', label: 'Groups' },
                   ]}
                 />
               </div>
@@ -238,9 +253,22 @@ function Form() {
               </div>
             ) : null}
 
-            {format === 'league' ? (
+            {grouped ? (
               <fieldset className="grid gap-6 border-2 border-dashed border-foreground p-4 md:grid-cols-3">
-                <legend className="px-2 font-mono text-xs uppercase tracking-widest">League points</legend>
+                <legend className="px-2 font-mono text-xs uppercase tracking-widest">Groups, then a knockout</legend>
+                <NumberField label="Groups" value={groups} onChange={setGroups} min={2} max={8} />
+                <NumberField label="Go through per group" value={advance} onChange={setAdvance} min={1} max={4} />
+                <p className="self-end text-sm leading-relaxed opacity-70">
+                  {Number.isNaN(groups) || Number.isNaN(advance)
+                    ? 'Each group plays a round robin.'
+                    : `Each group plays a round robin; the top ${advance} of each (${groups * advance} teams) play a knockout. Needs ${minTeamsForGroups(groups, advance)}+ teams.`}
+                </p>
+              </fieldset>
+            ) : null}
+
+            {format !== 'knockout' ? (
+              <fieldset className="grid gap-6 border-2 border-dashed border-foreground p-4 md:grid-cols-3">
+                <legend className="px-2 font-mono text-xs uppercase tracking-widest">{grouped ? 'Group points' : 'League points'}</legend>
                 <NumberField label="Win" value={points.win} onChange={(v) => setPoints({ ...points, win: v })} min={0} max={10} />
                 <NumberField label={cricket ? 'Tie / no result' : 'Draw'} value={points.draw} onChange={(v) => setPoints({ ...points, draw: v })} min={0} max={10} />
                 <NumberField label="Loss" value={points.loss} onChange={(v) => setPoints({ ...points, loss: v })} min={0} max={10} />

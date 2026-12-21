@@ -26,6 +26,7 @@ class Role(str, enum.Enum):
 class TournamentFormat(str, enum.Enum):
     knockout = "knockout"
     league = "league"
+    groups = "groups"  # round-robin groups, then a knockout
 
 
 class TournamentStatus(str, enum.Enum):
@@ -92,6 +93,9 @@ class Tournament(Base):
     points_loss: Mapped[int] = mapped_column(Integer, default=0)
     # Cricket only: the overs each side may bat (net run rate counts an all-out side as using them all).
     overs_per_innings: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Groups format only: how many groups, and how many teams go through from each to the knockout.
+    group_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    advance_per_group: Mapped[int | None] = mapped_column(Integer, nullable=True)
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     champion_team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", use_alter=True), nullable=True
@@ -119,6 +123,8 @@ class Team(Base):
     captain_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     status: Mapped[TeamStatus] = mapped_column(Enum(TeamStatus), default=TeamStatus.pending)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Groups format: the group this registration was drawn into ("A", "B", ...).
+    group_label: Mapped[str | None] = mapped_column(String(2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     tournament: Mapped[Tournament | None] = relationship(
@@ -170,6 +176,11 @@ class Match(Base):
     # Knockout only: where the winner goes next
     next_match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
     next_slot: Mapped[str | None] = mapped_column(String(4), nullable=True)  # "home" | "away"
+    # Groups format: the group of a group-stage match (NULL = knockout match), and where an empty
+    # knockout slot is filled from once the groups finish ("A1" = Group A winner, "B2" = runner-up).
+    group_label: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    home_from: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    away_from: Mapped[str | None] = mapped_column(String(3), nullable=True)
     # Live scoring. `version` goes up with every change, so two scorers can't overwrite each other.
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     period: Mapped[str | None] = mapped_column(String(20), nullable=True)  # e.g. "1H", "HT", "Map 2"

@@ -141,6 +141,9 @@ def generate_fixtures(
         random.shuffle(teams)
     if tournament.format == TournamentFormat.knockout:
         return generate_knockout(db, tournament, teams)
+    if tournament.format == TournamentFormat.groups:
+        # The group draw and the knockout bracket come in the next step.
+        raise HTTPException(400, "Group stage fixtures aren't available yet")
     return generate_league(db, tournament, teams, double)
 
 

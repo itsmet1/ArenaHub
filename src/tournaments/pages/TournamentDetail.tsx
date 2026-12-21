@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { CalendarDays, MapPin, Pencil, RotateCw, Trophy, UserPlus } from 'lucide-react'
 import {
   ApiError,
+  FORMAT_LABEL,
   can,
   sportLabel,
   tournamentsApi,
@@ -126,7 +127,7 @@ function Detail({
         <div className="grid-lines pointer-events-none absolute inset-0 text-foreground" aria-hidden />
         <Container className="relative">
           <PageHeader
-            tag={`${t.category} · ${sportLabel(t.sport)} · ${knockout ? 'Knockout' : 'League'}`}
+            tag={`${t.category} · ${sportLabel(t.sport)} · ${FORMAT_LABEL[t.format]}`}
             title={t.name}
             meta={
               <>
@@ -264,9 +265,12 @@ function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match
     { label: 'Organizer', value: t.organizer.name },
     { label: 'Teams', value: `${t.approved_teams} / ${t.max_teams}` },
     { label: 'Squad size', value: `${t.min_squad}–${t.max_squad}` },
-    t.format === 'league'
-      ? { label: 'Points W · D · L', value: `${t.points_win} · ${t.points_draw} · ${t.points_loss}` }
-      : { label: 'Format', value: 'Single elimination' },
+    t.format === 'knockout'
+      ? { label: 'Format', value: 'Single elimination' }
+      : { label: 'Points W · D · L', value: `${t.points_win} · ${t.points_draw} · ${t.points_loss}` },
+    ...(t.group_count && t.advance_per_group
+      ? [{ label: 'Groups', value: `${t.group_count} · top ${t.advance_per_group}` }]
+      : []),
     ...(t.overs_per_innings ? [{ label: 'Overs per innings', value: String(t.overs_per_innings) }] : []),
   ]
   return (

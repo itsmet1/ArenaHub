@@ -220,3 +220,34 @@ def test_cricket_round_trips(engine):
         command.upgrade(cfg, "head")
     engine.dispose()
     check_database_revision(engine)
+
+
+def test_group_stage_round_trips(engine):
+    """0009 adds the groups format and its columns; downgrading turns groups tournaments into leagues."""
+    seed.run(engine)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        t_id = c.scalar(text("SELECT id FROM tournaments ORDER BY id LIMIT 1"))
+        c.execute(text("UPDATE tournaments SET format = 'groups', group_count = 2, advance_per_group = 2 "
+                       "WHERE id = :t"), {"t": t_id})
+        team_id = c.scalar(text("SELECT id FROM teams WHERE tournament_id = :t ORDER BY id LIMIT 1"), {"t": t_id})
+        c.execute(text("UPDATE teams SET group_label = 'A' WHERE id = :id"), {"id": team_id})
+        c.execute(text("UPDATE matches SET group_label = 'A', home_from = 'A1', away_from = 'B2' "
+                       "WHERE tournament_id = :t"), {"t": t_id})
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0008_cricket")
+    engine.dispose()
+    assert "group_label" not in {col["name"] for col in inspect(engine).get_columns("matches")}
+    assert "group_count" not in {col["name"] for col in inspect(engine).get_columns("tournaments")}
+    with engine.begin() as c:
+        assert c.scalar(text("SELECT format FROM tournaments WHERE id = :t"), {"t": t_id}) == "league"
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        c.execute(text("UPDATE tournaments SET format = 'groups', group_count = 4 WHERE id = :t"), {"t": t_id})
+        assert c.scalar(text("SELECT format FROM tournaments WHERE id = :t"), {"t": t_id}) == "groups"
+        assert c.scalar(text("SELECT group_label FROM teams WHERE id = :id"), {"id": team_id}) is None
+    check_database_revision(engine)
