@@ -222,6 +222,10 @@ class MatchEvent(Base):
     match: Mapped[Match] = relationship(back_populates="events")
     team: Mapped[Team | None] = relationship()
 
+    @property
+    def voided(self) -> bool:
+        return self.voided_at is not None
+
 
 class Notification(Base):
     __tablename__ = "notifications"

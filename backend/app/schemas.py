@@ -236,6 +236,58 @@ class ResultIn(BaseModel):
     winner_team_id: int | None = None
 
 
+class EventIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=20)  # e.g. "goal", "yellow", "map_win", "point", "period"
+    team_id: int | None = None
+    player_id: int | None = None
+    value: int = Field(default=1, ge=1, le=10)  # points sports: 1, 2 or 3
+    minute: int | None = Field(default=None, ge=0, le=300)  # filled from the match clock when left out
+    period: str | None = Field(default=None, max_length=20)  # only for kind "period"
+    # Set by the scorer's device; sending the same id again returns the first event instead of a copy.
+    client_id: str | None = Field(default=None, max_length=64)
+
+
+class ClockIn(BaseModel):
+    action: Literal["start", "stop", "set"]
+    seconds: int | None = Field(default=None, ge=0, le=6 * 3600)  # for "set"
+
+
+class ConfirmIn(BaseModel):
+    # Knockout only, when the score is level (e.g. decided on penalties).
+    winner_team_id: int | None = None
+
+
+class EventOut(ORM):
+    id: int
+    seq: int
+    kind: str
+    team_id: int | None
+    player_id: int | None
+    player_name: str | None
+    value: int
+    minute: int | None
+    period: str | None
+    created_at: datetime
+    voided: bool
+
+
+class MatchLive(MatchOut):
+    """One match with everything a live page or scorer console needs."""
+    version: int
+    period: str | None
+    clock_seconds: int  # at the moment of this response
+    clock_running: bool
+    started_at: datetime | None
+    finished_at: datetime | None
+    tournament_name: str
+    tournament_format: TournamentFormat
+    sport: str
+    rules: dict | None  # None: no live scoring for this sport (enter the result instead)
+    events: List[EventOut]
+    can_score: bool
+    can_confirm: bool
+
+
 class GenerateFixturesIn(BaseModel):
     shuffle: bool = False
     double_round_robin: bool = False

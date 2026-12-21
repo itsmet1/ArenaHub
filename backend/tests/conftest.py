@@ -110,9 +110,9 @@ def close_registration(client, headers, tid):
     assert r.status_code == 200, r.text
 
 
-def setup_with_teams(client, users, n_teams: int, fmt="knockout") -> tuple[int, list[int]]:
+def setup_with_teams(client, users, n_teams: int, fmt="knockout", **extra) -> tuple[int, list[int]]:
     """Organizer creates a tournament, n captains register, all get approved, registration closes."""
-    t = create_tournament(client, users["org"], fmt=fmt)
+    t = create_tournament(client, users["org"], fmt=fmt, **extra)
     open_registration(client, users["org"], t["id"])
     team_ids = []
     for i in range(1, n_teams + 1):
