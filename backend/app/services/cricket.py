@@ -80,12 +80,14 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def result_text(match: Match) -> str | None:
+def result_text(match: Match, provisional: bool = False) -> str | None:
     """"CSE won by 23 runs", "EEE won by 4 wickets (7 balls left)", "Match tied", "No result".
 
-    None until a cricket match is completed, and for results typed in as runs only.
+    None until a cricket match is completed (or, with `provisional`, while it is live or waiting
+    for confirmation), and for results typed in as runs only.
     """
-    if match.status != MatchStatus.completed:
+    allowed = (MatchStatus.completed, MatchStatus.live, MatchStatus.finished) if provisional else (MatchStatus.completed,)
+    if match.status not in allowed:
         return None
     if match.no_result:
         return "No result"
@@ -188,3 +190,51 @@ def innings_over(m: Match, side: str) -> bool:
         target = (m.away_score if side == "home" else m.home_score) or 0
         return runs > target
     return False
+
+
+def _rate(runs: int, balls: int) -> str:
+    return f"{runs * BALLS_PER_OVER / balls:.2f}"
+
+
+def live_text(match: Match) -> str | None:
+    """One line about a live cricket match, for the match page, fixtures and the stream overlay.
+
+    1st innings: "ME Titans 16/1 (0.5 ov) · RR 19.20". Innings break: "Target 18 for Civil Royals".
+    The chase: "Civil Royals need 5 from 9 balls · RRR 3.33". Once the match is decided, the result
+    (provisional until the organizer confirms it).
+    """
+    if match.status not in (MatchStatus.live, MatchStatus.finished) or match.home_team is None or match.away_team is None:
+        return None
+    first = _side_of(match, match.batted_first_team_id)
+    if first is None:
+        return None
+    second = "away" if first == "home" else "home"
+    team = {"home": match.home_team, "away": match.away_team}
+    runs = {"home": match.home_score or 0, "away": match.away_score or 0}
+    wickets = {"home": match.home_wickets or 0, "away": match.away_wickets or 0}
+    balls = {"home": match.home_balls or 0, "away": match.away_balls or 0}
+    quota = quota_balls(match)
+    second_started = match.period == SECOND_INNINGS or balls[second] > 0 or match.status == MatchStatus.finished
+
+    if not second_started:
+        if match.period == INNINGS_BREAK or innings_over(match, first):
+            return f"Target {runs[first] + 1} for {team[second].name}"
+        line = f"{team[first].name} {runs[first]}/{wickets[first]} ({overs_from_balls(balls[first])} ov)"
+        return f"{line} · RR {_rate(runs[first], balls[first])}" if balls[first] else line
+
+    if innings_over(match, second) or match.status == MatchStatus.finished:
+        return result_text(match, provisional=True)
+    need = runs[first] + 1 - runs[second]
+    left = quota - balls[second]
+    return (f"{team[second].name} need {_plural(need, 'run')} from {_plural(left, 'ball')}"
+            f" · RRR {_rate(need, left)}")
+
+
+def batting_side(m: Match) -> str | None:
+    """Who is batting now (or batted last): "home", "away", or None before the first ball."""
+    first = _side_of(m, m.batted_first_team_id)
+    if first is None:
+        return None
+    second = "away" if first == "home" else "home"
+    second_balls = (m.away_balls if second == "away" else m.home_balls) or 0
+    return second if m.period == SECOND_INNINGS or second_balls > 0 else first

@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
 from ..database import get_db
-from ..services import scoring
+from ..services import cricket, scoring
+from ..services.sports import is_cricket
 from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import (
     Channel,
@@ -99,6 +100,17 @@ def scoreboard_for(ch: Channel) -> Scoreboard:
                 board.clock_seconds = scoring.clock_now(m)
                 board.clock_running = m.clock_started_at is not None
             board.clock = m.period or ("Full-time" if m.status == MatchStatus.finished else "")
+        if is_cricket(m.tournament.sport) and board.source != "studio":
+            board.home_wickets, board.away_wickets = m.home_wickets, m.away_wickets
+            if board.source == "official":
+                board.note = cricket.result_text(m)
+                board.clock = "Result"
+            else:
+                board.note = cricket.live_text(m)
+                batting = cricket.batting_side(m)
+                if batting is not None:
+                    balls = m.home_balls if batting == "home" else m.away_balls
+                    board.clock = f"{cricket.overs_from_balls(balls or 0)} ov"
     return board
 
 

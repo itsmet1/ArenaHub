@@ -46,26 +46,41 @@ function useClockLabel(sb: Scoreboard): string {
 export function ScoreOverlay({ sb, className }: { sb: Scoreboard; className?: string }) {
   const clock = useClockLabel(sb)
   if (!sb.visible || !(sb.home_team || sb.away_team)) return null
+  // Cricket: "142/6"; a side bowled out shows just its runs.
+  const wickets = (w: number | null) =>
+    w == null || w >= 10 ? null : <span className="self-end pb-0.5 text-[10px] sm:text-xs">/{w}</span>
   return (
-    <div className={cn('flex min-w-0 items-stretch whitespace-nowrap font-mono text-[11px] font-bold sm:text-sm md:text-base', className)}>
-      {clock ? (
-        <span className="flex items-center bg-primary px-2 tabular-nums text-primary-foreground sm:px-3" data-testid="overlay-clock">
-          {clock}
+    <div className={cn('flex min-w-0 flex-col items-start gap-px', className)}>
+      <div className="flex min-w-0 items-stretch whitespace-nowrap font-mono text-[11px] font-bold sm:text-sm md:text-base">
+        {clock ? (
+          <span className="flex items-center bg-primary px-2 tabular-nums text-primary-foreground sm:px-3" data-testid="overlay-clock">
+            {clock}
+          </span>
+        ) : null}
+        <span className="flex min-w-0 items-center gap-2 bg-foreground px-2.5 py-1.5 uppercase text-background sm:gap-3 sm:px-4 sm:py-2">
+          {sb.home_team || 'Home'}
+          <span
+            className="flex text-base text-primary sm:text-xl md:text-2xl"
+            aria-live="polite"
+            aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
+          >
+            <Digit value={sb.home_score} />
+            {wickets(sb.home_wickets)}
+            <span className="px-1">-</span>
+            <Digit value={sb.away_score} />
+            {wickets(sb.away_wickets)}
+          </span>
+          {sb.away_team || 'Away'}
+        </span>
+      </div>
+      {sb.note ? (
+        <span
+          className="max-w-full truncate bg-foreground/85 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-background sm:px-4 sm:text-xs"
+          data-testid="overlay-note"
+        >
+          {sb.note}
         </span>
       ) : null}
-      <span className="flex min-w-0 items-center gap-2 bg-foreground px-2.5 py-1.5 uppercase text-background sm:gap-3 sm:px-4 sm:py-2">
-        {sb.home_team || 'Home'}
-        <span
-          className="flex text-base text-primary sm:text-xl md:text-2xl"
-          aria-live="polite"
-          aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
-        >
-          <Digit value={sb.home_score} />
-          <span className="px-1">-</span>
-          <Digit value={sb.away_score} />
-        </span>
-        {sb.away_team || 'Away'}
-      </span>
     </div>
   )
 }

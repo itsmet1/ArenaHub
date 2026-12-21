@@ -24,6 +24,10 @@ export type Scoreboard = {
   period: string | null
   clock_seconds: number | null
   clock_running: boolean
+  /** Cricket only: wickets next to the runs, and one line about the match ("need 5 from 9 balls", the result). */
+  home_wickets: number | null
+  away_wickets: number | null
+  note: string | null
 }
 
 /** The fixture a stream shows. */
@@ -383,6 +387,8 @@ export type Match = {
   overs_per_innings: number | null
   /** Cricket, once completed: "CSE Strikers won by 23 runs", "Match tied", "No result". */
   result_text: string | null
+  /** Cricket while live: "ME Titans 16/1 (0.5 ov) · RR 19.20", "Civil Royals need 5 runs from 9 balls · RRR 3.33". */
+  live_text: string | null
 }
 
 export type AssignedMatch = Match & { tournament_name: string }

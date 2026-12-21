@@ -2,7 +2,9 @@
 
 Most tests play 1-over matches (6 legal balls an innings) to keep them short.
 """
+from test_live_realtime import linked_channel
 from test_live_scoring import API, event, live_setup, post
+from test_realtime import media  # noqa: F401  (a fixture)
 
 
 def match(client, users, fmt="league", overs=1, n=2):
@@ -130,3 +132,70 @@ def test_a_resent_ball_is_stored_once(client, users):
     assert event(client, users, m["id"], **body).status_code == 201
     r = event(client, users, m["id"], **body)
     assert r.status_code == 200 and (r.json()["home_score"], r.json()["home_balls"]) == (4, 1)
+
+
+# ---------- the live line and the stream overlay (step 5) ----------
+
+
+def test_the_live_line_follows_the_match(client, users):
+    _, m = match(client, users, overs=2)
+    home, away = m["home_team"]["name"], m["away_team"]["name"]
+
+    def line():
+        return client.get(f"{API}/matches/{m['id']}").json()["live_text"]
+
+    assert line() is None  # no ball yet
+    ball(client, users, m, "home", "run", 4)
+    ball(client, users, m, "home", "run", 1)
+    assert line() == f"{home} 5/0 (0.2 ov) · RR 15.00"
+    period(client, users, m, "Innings break")
+    assert line() == f"Target 6 for {away}"
+    period(client, users, m, "2nd innings")
+    ball(client, users, m, "away", "run", 1)
+    assert line() == f"{away} need 5 runs from 11 balls · RRR 2.73"
+    ball(client, users, m, "away", "wide", 4)
+    assert line() == f"{away} need 1 run from 11 balls · RRR 0.55"
+    ball(client, users, m, "away", "run", 6)
+    assert line() == f"{away} won by 10 wickets (10 balls left)"  # decided; waiting for confirmation
+    post(client, users, m["id"], "finish")
+    confirmed = post(client, users, m["id"], "confirm", who="org").json()
+    assert (confirmed["live_text"], confirmed["result_text"]) == (None, f"{away} won by 10 wickets (10 balls left)")
+
+
+def test_bowled_out_first_sets_the_target(client, users):
+    _, m = match(client, users, overs=2)
+    for _ in range(10):
+        ball(client, users, m, "home", "wicket")
+    assert client.get(f"{API}/matches/{m['id']}").json()["live_text"] == f"Target 1 for {m['away_team']['name']}"
+
+
+def test_the_overlay_shows_wickets_overs_and_the_chase(client, users, media):
+    _, m = match(client, users, overs=2)
+    slug = linked_channel(client, users, m["id"])
+    away = m["away_team"]["name"]
+
+    def board():
+        return client.get(f"{API}/channels/{slug}").json()["scoreboard"]
+
+    ball(client, users, m, "home", "run", 6)
+    ball(client, users, m, "home", "wicket")
+    b = board()
+    assert (b["source"], b["home_score"], b["home_wickets"], b["clock"]) == ("live", 6, 1, "0.2 ov")
+    period(client, users, m, "2nd innings")
+    ball(client, users, m, "away", "run", 2)
+    b = board()
+    assert (b["away_score"], b["away_wickets"], b["clock"]) == (2, 0, "0.1 ov")
+    assert b["note"] == f"{away} need 5 runs from 11 balls · RRR 2.73"
+    ball(client, users, m, "away", "run", 6)
+    post(client, users, m["id"], "finish")
+    post(client, users, m["id"], "confirm", who="org")
+    b = board()
+    assert (b["source"], b["clock"], b["note"]) == ("official", "Result", f"{away} won by 10 wickets (10 balls left)")
+
+
+def test_football_overlay_has_no_cricket_fields(client, users, media):
+    _, matches = live_setup(client, users)
+    slug = linked_channel(client, users, matches[0]["id"])
+    post(client, users, matches[0]["id"], "start")
+    b = client.get(f"{API}/channels/{slug}").json()["scoreboard"]
+    assert (b["home_wickets"], b["note"]) == (None, None)

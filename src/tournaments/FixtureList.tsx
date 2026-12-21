@@ -132,6 +132,7 @@ function MatchRow({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-foreground/15 px-4 py-2.5 text-sm md:px-6">
         <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : cricket ? 'Result' : 'Full time') : undefined}</StatusBadge>
         {m.result_text ? <span className="font-bold">{m.result_text}</span> : null}
+        {inPlay && m.live_text ? <span className="font-bold text-primary">{m.live_text}</span> : null}
         <span className="flex items-center gap-1.5 opacity-80">
           <CalendarClock className="size-3.5" aria-hidden /> {formatWhen(m.scheduled_at)}
         </span>

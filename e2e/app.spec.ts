@@ -620,9 +620,24 @@ test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal
   const scorerId = (await (await scorerApi.api.get('/api/v1/auth/me', { headers: scorerApi.headers })).json()).id
   expect((await org.api.patch(`/api/v1/matches/${m.id}`, { headers: org.headers, data: { scorer_id: scorerId } })).ok()).toBeTruthy()
 
+  const created = await (await org.api.post('/api/v1/channels', {
+    headers: org.headers,
+    data: { title: 'Lunchtime cricket', sport: 'cricket', match_id: m.id },
+  })).json()
+  const slug = created.channel.slug
+
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const phone = await context.newPage()
   phone.on('pageerror', (e) => consoleErrors.push(e.message))
+  // Signed-out viewers: one on the match page, one watching the stream's overlay.
+  const viewerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const fan = await viewerCtx.newPage()
+  const watcher = await viewerCtx.newPage()
+  for (const p of [fan, watcher]) p.on('pageerror', (e) => consoleErrors.push(e.message))
+  await watcher.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
+  await fan.goto(`/matches/${m.id}`)
+  await watcher.goto(`/live/${slug}`)
+
   await signIn(phone, 'scorer@arenahub.dev')
   await phone.goto(`/scorer/matches/${m.id}`)
   await phone.getByRole('button', { name: 'Start match' }).click()
@@ -638,6 +653,11 @@ test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal
   await phone.getByRole('button', { name: `Wicket for ${home}` }).click()
   await phone.getByRole('button', { name: `1 runs for ${home}` }).click()
   await expect(innings).toHaveText('13/1 (0.4)')
+  await expect(fan.getByTestId('live-text')).toHaveText(`${home} 13/1 (0.4 ov) · RR 19.50`)
+  await expect(fan.getByTestId('innings-home')).toHaveText('13/1 (0.4)')
+  await expect(fan.getByRole('list', { name: 'This over' })).toContainText('Wd+1')
+  await expect(watcher.getByTestId('overlay-clock')).toHaveText('0.4 ov')
+  await expect(watcher.getByLabel(/^Score \d+ to \d+$/)).toHaveText('13/1-0/0')
   await expect(phone.getByRole('list', { name: 'This over' })).toHaveText(/4.*6.*Wd\+1.*W.*1/)
 
   // ... a four with no signal, kept on the phone and sent when it's back, then a dot ball.
@@ -654,7 +674,11 @@ test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal
 
   await phone.getByRole('button', { name: 'Start 2nd innings' }).click()
   await expect(phone.getByTestId('console-target')).toHaveText('Target 18 · need 18 from 6 balls')
-  for (let i = 0; i < 3; i++) await phone.getByRole('button', { name: `6 runs for ${away}` }).click()
+  await expect(watcher.getByTestId('overlay-note')).toHaveText(`${away} need 18 runs from 6 balls · RRR 18.00`)
+  await phone.getByRole('button', { name: `6 runs for ${away}` }).click()
+  await expect(watcher.getByTestId('overlay-note')).toHaveText(`${away} need 12 runs from 5 balls · RRR 14.40`)
+  await expect(fan.getByTestId('live-text')).toHaveText(`${away} need 12 runs from 5 balls · RRR 14.40`)
+  for (let i = 0; i < 2; i++) await phone.getByRole('button', { name: `6 runs for ${away}` }).click()
   await expect(phone.getByText(`${away} reached the target.`)).toBeVisible()
   await expect(phone.getByRole('region', { name: 'Timeline' })).toContainText('0.3')
   await phone.getByRole('button', { name: 'Finish match' }).click()
@@ -664,6 +688,9 @@ test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal
   expect(overflow).toBeLessThanOrEqual(0)
 
   expect((await org.api.post(`/api/v1/matches/${m.id}/confirm`, { headers: org.headers, data: {} })).ok()).toBeTruthy()
+  await expect(watcher.getByTestId('overlay-note')).toHaveText(`${away} won by 10 wickets (3 balls left)`)
+  await expect(watcher.getByTestId('overlay-clock')).toHaveText('Result')
+  await viewerCtx.close()
   await phone.goto(`/matches/${m.id}`)
   await expect(phone.getByTestId('result-text')).toHaveText(`${away} won by 10 wickets (3 balls left)`)
   await phone.goto(`/tournaments/${t.id}?tab=table`)

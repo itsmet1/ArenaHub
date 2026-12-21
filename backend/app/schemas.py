@@ -236,6 +236,7 @@ class MatchOut(ORM):
     no_result: bool = False
     overs_per_innings: int | None = None  # set only for cricket matches
     result_text: str | None = None  # cricket: "CSE Strikers won by 23 runs", "No result", ...
+    live_text: str | None = None  # cricket while live: "Civil Royals need 5 from 9 balls · RRR 3.33"
 
     @model_validator(mode="wrap")
     @classmethod
@@ -243,12 +244,13 @@ class MatchOut(ORM):
         out = handler(data)
         tournament = getattr(data, "tournament", None)  # only when built from a Match row
         if tournament is not None:
-            from .services.cricket import result_text
+            from .services.cricket import live_text, result_text
             from .services.sports import DEFAULT_OVERS, is_cricket
 
             if is_cricket(tournament.sport):
                 out.overs_per_innings = tournament.overs_per_innings or DEFAULT_OVERS
                 out.result_text = result_text(data)
+                out.live_text = live_text(data)
         return out
 
 
@@ -471,6 +473,10 @@ class Scoreboard(BaseModel):
     period: Optional[str] = None
     clock_seconds: Optional[int] = None
     clock_running: bool = False
+    # Cricket only: wickets next to the runs, and one line about the match (the chase, or the result).
+    home_wickets: Optional[int] = None
+    away_wickets: Optional[int] = None
+    note: Optional[str] = None
 
 
 class MatchLink(BaseModel):

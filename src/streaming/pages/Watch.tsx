@@ -74,7 +74,7 @@ export function Watch() {
           ) : null}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="lg:col-span-8">
             {channel ? (
               <Player channel={channel} vod={vod} onExitVod={() => setVod(null)} />

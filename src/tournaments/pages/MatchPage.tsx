@@ -10,6 +10,7 @@ import { Player } from '@/streaming/Player'
 import { Timeline } from '../live/Timeline'
 import { ConfirmResult } from '../live/ConfirmResult'
 import { inningsText, isCricketMatch, oversText, scoreLine } from '../cricket'
+import { cricketState } from '../live/cricketLive'
 
 /** /matches/:id — anyone can follow a match: live score, clock, timeline and its stream. */
 export function MatchPage() {
@@ -123,6 +124,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
   const started = m.status !== 'scheduled'
   const done = m.status === 'completed'
   const cricket = isCricketMatch(m)
+  const over = cricket && m.status === 'live' ? cricketState(m, [], 'home').over : []
   const knockoutDraw = done && m.tournament_format === 'knockout' && m.home_score === m.away_score
   const showClock = m.status === 'live' && m.rules?.uses_clock && seconds !== null && (m.clock_running || seconds > 0)
 
@@ -133,7 +135,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
     return (
       <span className={cn('text-xl font-bold uppercase leading-tight md:text-4xl', side === 'home' && 'text-right', done && !won && 'opacity-50')}>
         {t?.name ?? 'TBD'}
-        {cricket && done && !m.no_result ? (
+        {cricket && started && !m.no_result ? (
           <span className="block font-mono text-sm tracking-widest opacity-80" data-testid={`innings-${side}`}>
             {inningsText(runs, wickets)}
             {balls != null ? ` (${oversText(balls)})` : ''}
@@ -168,13 +170,37 @@ function Scoreboard({ m }: { m: MatchLive }) {
         </span>
         {team('away')}
       </div>
+      {m.live_text ? (
+        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary" data-testid="live-text">
+          {m.live_text}
+        </p>
+      ) : null}
+      {cricket && m.status === 'live' && over.length ? (
+        <ol className="flex flex-wrap items-center gap-1.5" aria-label="This over">
+          <li className="font-mono text-[10px] uppercase tracking-widest opacity-60">This over</li>
+          {over.map((mark, i) => (
+            <li
+              key={i}
+              className={cn(
+                'min-w-8 border border-background/40 px-1.5 py-0.5 text-center font-mono text-xs font-bold',
+                mark === 'W' && 'border-primary bg-primary text-primary-foreground',
+                (mark === '4' || mark === '6') && 'bg-background text-foreground',
+              )}
+            >
+              {mark}
+            </li>
+          ))}
+        </ol>
+      ) : null}
       {m.result_text ? (
         <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary" data-testid="result-text">
           {m.result_text}
         </p>
       ) : null}
       {m.status === 'finished' ? (
-        <p className="font-mono text-xs uppercase tracking-widest opacity-80">Final whistle · the organizer is confirming the result</p>
+        <p className="font-mono text-xs uppercase tracking-widest opacity-80">
+          {cricket ? 'Match over' : 'Final whistle'} · the organizer is confirming the result
+        </p>
       ) : null}
     </section>
   )
