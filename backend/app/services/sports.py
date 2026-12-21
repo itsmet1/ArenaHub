@@ -84,7 +84,7 @@ class SportRules:
             "values": list(self.values),
             "kinds": [
                 {"kind": k, "label": s.label, "needs_team": s.needs_team, "allows_player": s.allows_player,
-                 "scores": s.scores}
+                 "scores": s.scores, "for_opponent": s.for_opponent}
                 for k, s in self.all_kinds.items()
             ],
         }

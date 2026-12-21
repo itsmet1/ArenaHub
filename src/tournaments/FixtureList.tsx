@@ -119,7 +119,7 @@ function MatchRow({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-foreground/15 px-4 py-2.5 text-sm md:px-6">
-        <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : 'Full time') : 'Scheduled'}</StatusBadge>
+        <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : 'Full time') : undefined}</StatusBadge>
         <span className="flex items-center gap-1.5 opacity-80">
           <CalendarClock className="size-3.5" aria-hidden /> {formatWhen(m.scheduled_at)}
         </span>
@@ -163,8 +163,21 @@ function MatchRow({
           >
             <div className="flex flex-col gap-6 border-t-2 border-foreground px-4 py-5 md:px-6">
               <ScheduleForm match={m} scorers={scorers} onSaved={onChange} />
-              <div className="border-t border-dashed border-foreground/40 pt-5">
-                {ready ? (
+              <div className="flex flex-col gap-4 border-t border-dashed border-foreground/40 pt-5">
+                {ready && !done ? (
+                  <Link
+                    to={`/scorer/matches/${m.id}`}
+                    className="flex w-fit items-center gap-1.5 border-2 border-foreground px-3 py-2 font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background"
+                  >
+                    <Radio className="size-3.5" aria-hidden /> {m.status === 'scheduled' ? 'Score live' : 'Open live console'}
+                  </Link>
+                ) : null}
+                {ready && (m.status === 'live' || m.status === 'finished') ? (
+                  <p className="text-sm opacity-80">
+                    {m.status === 'live' ? 'Being scored live.' : 'Finished: the result waits for your confirmation.'} The result
+                    form is back once it's confirmed.
+                  </p>
+                ) : ready ? (
                   <ResultForm key={`${m.id}-${m.status}-${m.home_score}-${m.away_score}`} match={m} knockout={knockout} onSaved={onChange} />
                 ) : (
                   <p className="font-mono text-xs uppercase tracking-widest opacity-60">Result entry opens once both teams are known.</p>

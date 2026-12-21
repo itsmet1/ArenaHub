@@ -6,6 +6,7 @@ from ..database import get_db
 from ..models import Match, MatchStatus, Player, Role, Team, TournamentStatus, User
 from ..schemas import (
     ClockIn, ConfirmIn, EventIn, EventOut, MatchLive, MatchOut, MatchUpdate, MatchWithTournament, ResultIn,
+    RosterPlayer,
 )
 from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import record_result
@@ -147,6 +148,14 @@ def enter_result(
 def live_view(m: Match, user: User | None, response: Response | None = None) -> MatchLive:
     rules = scoring.rules_of(m)
     base = MatchOut.model_validate(m).model_dump()
+    can_score = scoring.may_score(user, m)
+
+    def roster(team: Team | None) -> list[RosterPlayer]:
+        if not can_score or team is None:
+            return []
+        members = [p for p in team.players if p.member_status == "accepted"]
+        return [RosterPlayer.model_validate(p) for p in sorted(members, key=lambda p: (p.jersey_number is None, p.jersey_number or 0, p.name))]
+
     if response is not None:
         response.headers["ETag"] = f'"{m.version}"'
     return MatchLive(
@@ -162,8 +171,10 @@ def live_view(m: Match, user: User | None, response: Response | None = None) -> 
         sport=m.tournament.sport,
         rules=rules.describe() if rules else None,
         events=[EventOut.model_validate(e) for e in m.events],
-        can_score=scoring.may_score(user, m),
+        can_score=can_score,
         can_confirm=is_owner(user, m.tournament),
+        home_players=roster(m.home_team),
+        away_players=roster(m.away_team),
     )
 
 

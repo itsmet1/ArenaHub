@@ -271,6 +271,13 @@ class EventOut(ORM):
     voided: bool
 
 
+class RosterPlayer(ORM):
+    id: int
+    name: str
+    jersey_number: int | None
+    position: str | None
+
+
 class MatchLive(MatchOut):
     """One match with everything a live page or scorer console needs."""
     version: int
@@ -286,6 +293,9 @@ class MatchLive(MatchOut):
     events: List[EventOut]
     can_score: bool
     can_confirm: bool
+    # Only for people who may score (to pick a goal's scorer); empty for everyone else.
+    home_players: List[RosterPlayer] = []
+    away_players: List[RosterPlayer] = []
 
 
 class GenerateFixturesIn(BaseModel):

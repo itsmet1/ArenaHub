@@ -366,6 +366,76 @@ export type Match = {
 
 export type AssignedMatch = Match & { tournament_name: string }
 
+/* ---------------------------------------------------------------- live scoring */
+
+export type EventKindInfo = {
+  kind: string
+  label: string
+  needs_team: boolean
+  allows_player: boolean
+  scores: boolean
+  /** The point goes to the other team (own goal). */
+  for_opponent: boolean
+}
+
+/** A sport's live-scoring rules, as the server describes them. */
+export type SportRules = {
+  key: 'football' | 'esports' | 'points'
+  score_unit: string
+  uses_clock: boolean
+  /** Fixed period names; empty means any short text ("Map 2", "Q3", "Set 2"). */
+  periods: string[]
+  /** Sizes a scoring event may have, e.g. basketball [1, 2, 3]. */
+  values: number[]
+  kinds: EventKindInfo[]
+}
+
+export type MatchEvent = {
+  id: number
+  seq: number
+  kind: string
+  team_id: number | null
+  player_id: number | null
+  player_name: string | null
+  value: number
+  minute: number | null
+  period: string | null
+  created_at: string
+  voided: boolean
+}
+
+export type RosterPlayer = { id: number; name: string; jersey_number: number | null; position: string | null }
+
+export type MatchLive = Match & {
+  version: number
+  period: string | null
+  clock_seconds: number
+  clock_running: boolean
+  started_at: string | null
+  finished_at: string | null
+  tournament_name: string
+  tournament_format: Format
+  sport: string
+  /** null: no live scoring for this sport (enter the result instead). */
+  rules: SportRules | null
+  events: MatchEvent[]
+  can_score: boolean
+  can_confirm: boolean
+  home_players: RosterPlayer[]
+  away_players: RosterPlayer[]
+}
+
+export type EventInput = {
+  kind: string
+  team_id?: number | null
+  player_id?: number | null
+  value?: number
+  minute?: number | null
+  period?: string | null
+  /** Set by this device so a re-sent event is stored once. */
+  client_id?: string
+}
+
 export type StandingRow = {
   team_id: number
   team_name: string
@@ -403,6 +473,9 @@ const json = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
 })
+
+const ifMatch = (init: RequestInit, version?: number): RequestInit =>
+  version === undefined ? init : { ...init, headers: { ...(init.headers as Record<string, string>), 'If-Match': `"${version}"` } }
 
 export const tournamentsApi = {
   list: (f: { status?: TournamentStatus | ''; category?: Category | ''; mine?: boolean } = {}) => {
@@ -447,6 +520,18 @@ export const matchesApi = {
     req<Match>(`/matches/${id}`, json('PATCH', body)),
   result: (id: number, body: { home_score: number; away_score: number; winner_team_id?: number | null }) =>
     req<Match>(`/matches/${id}/result`, json('POST', body)),
+  // Live scoring. `version` (when given) is sent as If-Match: the server refuses with 409 if the
+  // match changed since, e.g. on another scorer's phone.
+  live: (id: number | string) => req<MatchLive>(`/matches/${id}`),
+  start: (id: number, version?: number) => req<MatchLive>(`/matches/${id}/start`, ifMatch(json('POST'), version)),
+  addEvent: (id: number, body: EventInput) => req<MatchLive>(`/matches/${id}/events`, json('POST', body)),
+  undo: (id: number, eventId: number, version?: number) =>
+    req<MatchLive>(`/matches/${id}/events/${eventId}/undo`, ifMatch(json('POST'), version)),
+  clock: (id: number, body: { action: 'start' | 'stop' | 'set'; seconds?: number }, version?: number) =>
+    req<MatchLive>(`/matches/${id}/clock`, ifMatch(json('POST', body), version)),
+  finish: (id: number, version?: number) => req<MatchLive>(`/matches/${id}/finish`, ifMatch(json('POST'), version)),
+  confirm: (id: number, winnerTeamId?: number | null, version?: number) =>
+    req<MatchLive>(`/matches/${id}/confirm`, ifMatch(json('POST', { winner_team_id: winnerTeamId ?? null }), version)),
 }
 
 export const usersApi = {

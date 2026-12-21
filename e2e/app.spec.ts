@@ -314,6 +314,53 @@ test("a scorer's goal reaches a viewer's stream overlay without reloading", asyn
   await organizer.api.dispose()
 })
 
+test('scorer runs a match from a phone, including a goal tapped with no signal', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const phone = await context.newPage()
+  phone.on('pageerror', (e) => consoleErrors.push(e.message))
+  await phone.goto('/login')
+  await phone.getByLabel('Email').fill('scorer@arenahub.dev')
+  await phone.getByLabel('Password', { exact: true }).fill('arena123')
+  await phone.getByRole('button', { name: /^sign in$/i }).click()
+  await phone.waitForURL(/\/tournaments$/)
+
+  await phone.goto('/scorer')
+  await phone.getByRole('link', { name: 'Score live' }).first().click()
+  await phone.waitForURL(/\/scorer\/matches\/\d+$/)
+  const matchId = Number(new URL(phone.url()).pathname.split('/').pop())
+  await phone.getByRole('button', { name: 'Start match' }).click()
+  const score = phone.getByTestId('console-score')
+  await expect(score).toHaveText('0–0')
+
+  // A goal with its scorer picked from the roster
+  await phone.getByRole('button', { name: /^Goal for / }).first().click()
+  const sheet = phone.getByRole('dialog')
+  await sheet.getByRole('button').nth(1).click() // the first player (after the close button)
+  await expect(score).toHaveText('1–0')
+  await expect(phone.getByRole('region', { name: 'Timeline' })).toContainText('Goal')
+  await expect(phone.getByRole('status')).not.toContainText('waiting')
+
+  // No signal: the goal is kept on the phone and sent when the connection is back
+  await context.setOffline(true)
+  await phone.getByRole('button', { name: /^Goal for / }).nth(1).click()
+  await phone.getByRole('button', { name: "Don't know / skip" }).click()
+  await expect(score).toHaveText('1–1')
+  await expect(phone.getByRole('status')).toContainText('1 waiting to send', { timeout: 5000 })
+  await context.setOffline(false)
+  await expect(phone.getByRole('status')).not.toContainText('waiting', { timeout: 12_000 })
+  const stored = await (await phone.request.get(`/api/v1/matches/${matchId}`)).json()
+  expect([stored.home_score, stored.away_score]).toEqual([1, 1])
+
+  await phone.getByRole('button', { name: 'Undo last' }).click()
+  await expect(score).toHaveText('1–0')
+  await phone.getByRole('button', { name: 'Finish match' }).click()
+  await phone.getByRole('button', { name: 'Yes, finish' }).click()
+  await expect(phone.getByText('Awaiting confirmation')).toBeVisible()
+  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+  await context.close()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

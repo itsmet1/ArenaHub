@@ -282,3 +282,17 @@ def test_events_survive_a_team_edit(client, users):
     assert e.player_name == "Player 1"
     db.close()
     assert client.get(f"{API}/matches/{m['id']}").json()["events"][0]["player_name"] == "Player 1"
+
+
+def test_rosters_are_only_shown_to_people_who_may_score(client, users):
+    _, matches = live_setup(client, users)
+    url = f"{API}/matches/{matches[0]['id']}"
+    for who in ("scorer", "org"):
+        body = client.get(url, headers=users[who]).json()
+        assert [p["name"] for p in body["home_players"]] == ["Player 1", "Player 2", "Player 3"], who
+        assert len(body["away_players"]) == 3
+    for headers in (users["viewer"], users["scorer2"], {}):
+        body = client.get(url, headers=headers).json()
+        assert body["home_players"] == [] and body["away_players"] == []
+    own_goal = next(k for k in client.get(url).json()["rules"]["kinds"] if k["kind"] == "own_goal")
+    assert own_goal["for_opponent"] is True

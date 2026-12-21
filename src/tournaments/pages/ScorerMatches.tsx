@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, CalendarClock, MapPin, Pencil } from 'lucide-react'
+import { ArrowUpRight, CalendarClock, MapPin, Pencil, Radio } from 'lucide-react'
 import { can, matchesApi, tournamentsApi, type AssignedMatch, type Format } from '@/lib/api'
 import { RequireUser } from '@/app/Gate'
-import { Container, Empty, Loading, PageHeader, StatusBadge, formatWhen, useLoad } from '@/app/kit'
+import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatWhen, useLoad } from '@/app/kit'
 import { Btn, ErrorBar, Page } from '@/app/ui'
 import { ResultForm } from '../ResultForm'
 
@@ -92,7 +92,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
         <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">
           {m.tournament_name} · {m.round_name}
         </span>
-        <StatusBadge status={m.status}>{done ? 'Final' : 'To score'}</StatusBadge>
+        <StatusBadge status={m.status}>{done ? 'Final' : m.status === 'scheduled' ? 'To score' : undefined}</StatusBadge>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm opacity-80">
         <span className="flex items-center gap-1.5">
@@ -103,8 +103,19 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
         </span>
       </div>
 
+      {ready && !done ? (
+        <Link to={`/scorer/matches/${m.id}`} className={`${ctaCls} w-fit`}>
+          <Radio className="size-4" aria-hidden /> {m.status === 'scheduled' ? 'Score live' : 'Open live console'}
+        </Link>
+      ) : null}
+
       {!ready ? (
         <p className="font-mono text-xs uppercase tracking-widest opacity-60">Waiting for both teams to be decided.</p>
+      ) : m.status === 'live' || m.status === 'finished' ? (
+        <p className="text-sm opacity-80">
+          {m.status === 'live' ? 'Being scored live.' : 'Finished: waiting for the organizer to confirm.'} The score comes
+          from the live console.
+        </p>
       ) : done && !editing ? (
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3">
@@ -119,14 +130,17 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
           </Btn>
         </div>
       ) : (
-        <ResultForm
-          match={m}
-          knockout={knockout}
-          onSaved={() => {
-            setEditing(false)
-            onSaved()
-          }}
-        />
+        <>
+          {!done ? <p className="font-mono text-[10px] uppercase tracking-widest opacity-60">Or enter the final score</p> : null}
+          <ResultForm
+            match={m}
+            knockout={knockout}
+            onSaved={() => {
+              setEditing(false)
+              onSaved()
+            }}
+          />
+        </>
       )}
 
       <Link
