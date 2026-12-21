@@ -1,6 +1,6 @@
 # 2. Entity relationship diagram (ERD)
 
-All 9 tables of the ArenaHub database, with every column, key and relationship. Generated from the
+All 10 tables of the ArenaHub database, with every column, key and relationship. Generated from the
 models in `backend/app/models.py` and checked against the real PostgreSQL schema ([schema.sql](schema.sql)).
 
 Notation (crow's foot): `||` exactly one, `o|` zero or one, `o{` zero or many. PK = primary key,
@@ -29,6 +29,10 @@ erDiagram
 
     MATCHES |o--o{ MATCHES : "winner advances to (next_match_id)"
     MATCHES |o--o{ CHANNELS : "is streamed on"
+    MATCHES ||--o{ MATCH_EVENTS : "timeline of"
+    TEAMS |o--o{ MATCH_EVENTS : "scored by"
+    PLAYERS |o--o{ MATCH_EVENTS : "credited to"
+    USERS |o--o{ MATCH_EVENTS : "recorded / voided by"
 
     USERS {
         int id PK
@@ -91,13 +95,36 @@ erDiagram
         int home_score "nullable"
         int away_score "nullable"
         int winner_team_id FK "-> teams, nullable"
-        enum status "scheduled | completed"
+        enum status "scheduled | live | finished | completed"
         bool is_bye
         varchar(30) scheduled_at "ISO 8601 with UTC offset"
         varchar(150) venue "nullable"
         int scorer_id FK "-> users, nullable"
         int next_match_id FK "-> matches, knockout only"
         varchar(4) next_slot "home | away"
+        int version "optimistic lock, +1 per change"
+        varchar(20) period "nullable, e.g. 2nd half"
+        int clock_seconds "banked while stopped"
+        timestamptz clock_started_at "nullable, set while running"
+        timestamptz started_at "nullable"
+        timestamptz finished_at "nullable"
+    }
+    MATCH_EVENTS {
+        int id PK
+        int match_id FK "-> matches, ON DELETE CASCADE"
+        int seq "1, 2, 3 ... per match; UK with match_id"
+        varchar(20) kind "goal, own_goal, yellow, red, map_win, point, period"
+        int team_id FK "-> teams, nullable"
+        int player_id FK "-> players, ON DELETE SET NULL"
+        varchar(100) player_name "copied from the roster"
+        int value "points, default 1"
+        int minute "nullable, from the match clock"
+        varchar(20) period "nullable"
+        varchar(64) client_id "device id; UK with match_id"
+        int created_by_id FK "-> users, nullable"
+        timestamptz created_at
+        timestamptz voided_at "nullable = undone"
+        int voided_by_id FK "-> users, nullable"
     }
     NOTIFICATIONS {
         int id PK
@@ -127,6 +154,7 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
         timestamptz last_live_at "nullable"
+        timestamptz stopped_at "nullable = publishing refused"
     }
     REFRESH_TOKENS {
         int id PK
@@ -159,8 +187,11 @@ erDiagram
   accept: `member_status`) or just a name typed by the captain (`user_id` NULL).
 - **Knockout brackets** are a linked list of matches: `next_match_id` + `next_slot` say where the winner
   goes. League matches leave them NULL.
+- **Live scoring.** `match_events` is the match timeline and is append-only: undo sets `voided_at`.
+  `matches.home_score`/`away_score` are recomputed from the events that are not voided, and
+  `matches.version` goes up with every change so two scorers can't overwrite each other.
 - **Streaming.** A channel belongs to its owner and may show one match (`match_id`); its scoreboard
-  then follows that match.
+  then follows that match live. `stopped_at` set = the stream was stopped and may not publish.
 - **Sessions.** Tokens are stored only as hashes. All refresh tokens from one sign-in share a
   `family_id`, so replaying an old token can end the whole session.
 
@@ -177,6 +208,7 @@ erDiagram
     TEAMS |o--o{ MATCHES : "home / away / winner"
     USERS |o--o{ MATCHES : "scores"
     MATCHES |o--o{ CHANNELS : "streamed on"
+    MATCHES ||--o{ MATCH_EVENTS : "timeline"
     USERS ||--o{ CHANNELS : owns
     USERS ||--o{ NOTIFICATIONS : receives
 ```

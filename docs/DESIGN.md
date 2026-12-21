@@ -188,4 +188,8 @@ All endpoints are under `/api/v1`. Live streaming endpoints are in `backend/READ
 | GET | /matches/assigned | scorer |
 | PATCH | /matches/{id} | owner |
 | POST | /matches/{id}/result | assigned scorer or owner |
+| GET | /matches/{id} | anyone (drafts: owner) |
+| POST | /matches/{id}/start, /events, /events/{eid}/undo, /clock, /finish | assigned scorer or owner |
+| POST | /matches/{id}/confirm | owner |
+| GET | /tournaments/{id}/stats | anyone |
 | GET / POST | /notifications, /notifications/unread-count, /notifications/{id}/read, /notifications/read-all | logged in |

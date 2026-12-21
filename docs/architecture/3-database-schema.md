@@ -85,20 +85,47 @@ Fixtures for both formats. In knockouts the bracket is a linked list via `next_m
 | home_team_id, away_team_id | integer | yes | FK → teams.id | NULL = not decided yet (TBD) |
 | home_score, away_score | integer | yes | | NULL until played |
 | winner_team_id | integer | yes | FK → teams.id | knockout winner (incl. penalties) |
-| status | enum `matchstatus` | no | default `scheduled` | scheduled or completed |
+| status | enum `matchstatus` | no | default `scheduled` | scheduled → live → finished → completed (only completed counts for bracket and standings) |
 | is_bye | boolean | no | default false | team advances without playing |
 | scheduled_at | varchar(30) | yes | | ISO 8601 with UTC offset, e.g. `2026-12-16T15:00+06:00` |
 | venue | varchar(150) | yes | | |
 | scorer_id | integer | yes | FK → users.id | the assigned scorer |
 | next_match_id | integer | yes | FK → matches.id | knockout: where the winner goes |
 | next_slot | varchar(4) | yes | | `home` or `away` in the next match |
+| version | integer | no | default 0 | optimistic lock: +1 per change; clients send it as `If-Match` |
+| period | varchar(20) | yes | | current period, e.g. "2nd half", "Map 2" |
+| clock_seconds | integer | no | default 0 | match clock time banked while stopped |
+| clock_started_at | timestamptz | yes | | set while the clock runs (time = clock_seconds + now − clock_started_at) |
+| started_at, finished_at | timestamptz | yes | | when the scorer started / ended the match |
+
+### match_events
+The live timeline of a match. Append-only: undo sets `voided_at`; the score is recomputed from the
+events that are not voided.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| match_id | integer | no | FK → matches.id, indexed, **ON DELETE CASCADE** | |
+| seq | integer | no | unique with match_id | 1, 2, 3, … per match |
+| kind | varchar(20) | no | | checked by the sport's rules: goal, own_goal, yellow, red, map_win, point, period |
+| team_id | integer | yes | FK → teams.id | the team the event is for |
+| player_id | integer | yes | FK → players.id, **ON DELETE SET NULL** | |
+| player_name | varchar(100) | yes | | copied from the roster so it survives squad edits |
+| value | integer | no | default 1 | points (basketball 1/2/3) |
+| minute | integer | yes | | taken from the match clock |
+| period | varchar(20) | yes | | period at the time of the event |
+| client_id | varchar(64) | yes | unique with match_id | set by the scorer's device; a re-sent event is stored once |
+| created_by_id | integer | yes | FK → users.id | |
+| created_at | timestamptz | no | now | |
+| voided_at | timestamptz | yes | | set = undone |
+| voided_by_id | integer | yes | FK → users.id | |
 
 ### notifications
 | Column | Type | Null | Key / default | Notes |
 |---|---|---|---|---|
 | id | integer | no | PK | |
 | user_id | integer | no | FK → users.id, indexed | recipient |
-| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, result_available |
+| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, match_finished, result_available |
 | message | text | no | | |
 | link | varchar(200) | yes | | page to open |
 | is_read | boolean | no | default false | |
@@ -124,6 +151,7 @@ A live-video channel. One channel = one ingest path `live/<slug>` on the media s
 | record | boolean | no | default true | keep recordings for replays |
 | created_at, updated_at | timestamptz | no | now | |
 | last_live_at | timestamptz | yes | | |
+| stopped_at | timestamptz | yes | | set when the stream is stopped; publishing is refused until it is resumed |
 
 ### refresh_tokens
 One row per issued refresh token (keeps users signed in; access tokens last 15 minutes).
@@ -167,6 +195,10 @@ One row per issued refresh token (keeps users signed in; access tokens last 15 m
 | 14 | channels.match_id | matches | many → 0..1 | match shown on the stream | **database sets NULL** |
 | 15 | refresh_tokens.user_id | users | many → 1 | sign-in sessions | blocked |
 | 16 | password_reset_tokens.user_id | users | many → 1 | reset links | blocked |
+| 17 | match_events.match_id | matches | many → 1 | timeline of a match | **database deletes the events** |
+| 18 | match_events.team_id | teams | many → 0..1 | team the event counts for | blocked |
+| 19 | match_events.player_id | players | many → 0..1 | player credited | **database sets NULL** (name kept in player_name) |
+| 20 | match_events.created_by_id / voided_by_id | users | many → 0..1 | who recorded / undid it | blocked |
 
 "Blocked" = the foreign key has no ON DELETE rule, so the database refuses to delete a parent that is
 still referenced. The application never deletes users (it disables them), which keeps history intact.
@@ -182,7 +214,7 @@ play in many teams, a team has many users) and teams ↔ tournaments through reg
 | tournamentformat | knockout, league |
 | tournamentstatus | draft, registration_open, registration_closed, in_progress, completed |
 | teamstatus | pending, approved, rejected, changes_requested |
-| matchstatus | scheduled, completed |
+| matchstatus | scheduled, live, finished, completed |
 
 ### Tournament lifecycle
 ```mermaid
@@ -196,6 +228,20 @@ stateDiagram-v2
     in_progress --> completed: final played / all matches done
     completed --> [*]
 ```
+
+### Match lifecycle
+```mermaid
+stateDiagram-v2
+    [*] --> scheduled
+    scheduled --> live: scorer starts
+    live --> finished: scorer ends the match
+    finished --> live: scorer reopens
+    finished --> completed: organizer confirms
+    scheduled --> completed: result entered directly (e.g. cricket)
+    completed --> [*]
+```
+
+A completed result can still be corrected while the next knockout match has not started.
 
 ### Team registration review
 ```mermaid
@@ -216,7 +262,10 @@ stateDiagram-v2
 | Review teams, generate fixtures, assign scorers | ✓ | own | | | | |
 | Create teams, invite players, register | ✓ | | ✓ | | | |
 | Accept / decline a team invitation | | | | ✓ | | ✓ (becomes player) |
-| Enter or correct a result | ✓ | own | | | assigned only | |
+| Score a match live (start, events, undo, clock, finish) | ✓ | own | | | assigned only | |
+| Enter or correct a result directly | ✓ | own | | | assigned only | |
+| Confirm a live-scored result | ✓ | own | | | | |
+| Stop a stream | ✓ | own channel or own match's streams | | | own channel | |
 | Create and run a stream channel | ✓ | ✓ | | | ✓ | |
 | Change roles, disable accounts | ✓ | | | | | |
 
@@ -227,6 +276,7 @@ All checks run on the server (`backend/app/security.py` and the routers).
 | Table | Index / constraint | Purpose |
 |---|---|---|
 | users | unique `email`, unique `username` | sign-in; invitations by username |
+| match_events | unique (`match_id`, `seq`), unique (`match_id`, `client_id`); index `match_id` | ordered timeline; idempotent re-sends |
 | channels | unique `slug`; index `owner_id`, `match_id` | public URL; "my channels"; streams of a tournament |
 | notifications | index `user_id` | inbox and unread count |
 | refresh_tokens | unique `token_hash`; index `user_id`, `family_id` | token lookup; revoke a whole session |
@@ -236,15 +286,18 @@ Rules enforced by the application (not expressible as simple constraints): squad
 `min_squad` and `max_squad`; fixtures need at least 2 approved teams and only approved teams get them;
 a result can be entered only when both teams are known; a drawn knockout match must name the winner
 (penalties); a knockout result can't change once the next-round match is played; kick-off times must
-include a UTC offset.
+include a UTC offset; a live event needs the current `version` (`If-Match`); fixtures can't be reset once
+any match has started.
 
 ## Normalisation
 
 The schema is in third normal form: every non-key column depends only on its table's key. Derived data
-is not stored: the league table (points, goal difference, top teams) is computed from `matches` when
+is not stored: the league table (points, goal difference, top teams) is computed from completed `matches` when
 requested (`backend/app/services/standings.py`). The one deliberate copy is a **registration** in
 `teams`: it freezes the squad entered into a tournament, so later edits to the reusable team don't change
-past tournaments.
+past tournaments. For a live-scored match, `matches.home_score`/`away_score` are a cached projection of
+`match_events`, rewritten in the same transaction as every event (`backend/app/services/scoring.py`), and
+`match_events.player_name` keeps the name if the squad row is later replaced.
 
 ## Migration history
 
@@ -255,3 +308,5 @@ past tournaments.
 | 0003_player_role | the `player` role |
 | 0004_auth_tokens | refresh_tokens, password_reset_tokens |
 | 0005_channel_match | channels.match_id (stream linked to a match) |
+| 0006_live_scoring | match_events; matches.version, period, clock, started/finished times; `live` and `finished` match statuses |
+| 0007_channel_stop | channels.stopped_at (stop stream) |

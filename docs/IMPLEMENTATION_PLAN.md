@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1, 2, 3 and 5 are done (polished in the `Reza` branch); Sprint 4 (live scoring) is next.
+Sprints 1–5 are done (Sprint 5 except cricket rules); Sprint 6 (hardening and release) is next.
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -23,7 +23,7 @@ How to run everything: [`README.md`](../README.md).
 | Native streaming (MediaMTX), streams linked to fixtures, HTTPS dev mode for phone cameras | ✅ Done |
 | Role pages: organizer, captain, player, scorer, admin users | ✅ Done |
 | Tests: pytest (SQLite + PostgreSQL), Playwright e2e, GitHub Actions CI | ✅ Done |
-| Live scoring events (goals, cards, timeline), scorer console, overlay driven by events | ⏳ Sprint 4 |
+| Live scoring events (goals, cards, timeline), scorer console with offline queue, match page, overlay driven by events, confirm & stop stream, tournament stats | ✅ Done (Sprint 4) |
 | Cricket rules / NRR, group stage, follow tournaments, moderation & audit log | ⏳ Not started |
 | Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
 
@@ -263,6 +263,15 @@ draft → registration_open → registration_closed → in_progress → complete
 **Scheduling helper**: given start date, match duration, daily window and venues, assign `scheduled_at`/`venue` greedily ensuring no team plays twice in overlapping slots. Organizer can drag-reschedule afterwards (fires `time_changed` notifications).
 
 ### 5.4 Live scoring (`services/scoring.py` + `sports/*`)
+
+> **As built (Sprint 4).** `services/sports.py` holds one `SportRules` table per sport (football/eFootball,
+> esports maps, basketball 1/2/3, generic points; cricket keeps the plain result form). `services/scoring.py`
+> locks the match row (`SELECT … FOR UPDATE` on PostgreSQL), checks `If-Match` against `matches.version`,
+> appends the event (`seq` = last + 1, repeat `client_id` = no-op), recomputes the score from non-voided events
+> and bumps `version`. Undo sets `voided_at`. Statuses are `scheduled → live → finished → completed`;
+> only `completed` (confirmed by the organizer) feeds the bracket, standings and champion. After commit the
+> WebSocket hub sends `changed` on `match:<id>`, `tournament:<id>` and linked `channel:<slug>` topics; clients
+> refetch `GET /matches/{id}`. The plan below is the original design.
 `SportRules` interface:
 ```python
 class SportRules(Protocol):
@@ -305,7 +314,8 @@ ArenaHub streams video itself through **MediaMTX** (`media/mediamtx.yml`). See `
 - **Status**: live flag, uptime, viewer count and codecs read from the MediaMTX control API.
 - **Done**: channels are owned by user accounts (organizer/scorer/admin create; owner or admin manages).
 - **Done**: channels can be linked to a fixture (overlay shows its teams and, once confirmed, the official result; fixtures link to their streams); status and overlay changes are pushed over WebSockets; same-origin media URLs (`/media/...`) with an HTTPS dev mode; production nginx + MediaMTX (TLS, TURN) examples in `deploy/`.
-- **Next**: scorer events drive the overlay live (Sprint 4), thumbnails.
+- **Done**: scorer events drive the overlay live (score, period, running clock); the organizer can stop a stream (kicks the publisher, blocks re-publishing until resumed), also when confirming a result.
+- **Next**: thumbnails.
 
 ### 5.7 Notifications
 - Created by services on domain events (team status, fixture published, reschedule, result confirmed, scorer assigned, organizer approved).
@@ -400,7 +410,8 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 /t/:slug/bracket                    Bracket view
 /t/:slug/standings                  Table + stats
 /t/:slug/register                   Team registration (captain)
-/m/:matchId                         Match page: live scoreboard + stream + timeline
+/matches/:id                        Match page: live scoreboard + stream + timeline (built)
+/scorer/matches/:id                 Scorer console (built; the plan below said /dashboard/scoring/:matchId)
 
 /dashboard                          Redirects to role-appropriate home
 /dashboard/me                       My teams, my matches, followed tournaments
@@ -508,16 +519,17 @@ Each sprint = 2 weeks, ends with a demo.
 **Demo**: generate & publish fixtures for 8 teams (knockout) and 6 teams (league).
 
 ### Sprint 4 (Weeks 7–8) — Live scoring & realtime
-- [ ] `match_events`, sport rules (football, esports), scoring service, optimistic locking
-- [ ] Redis pub/sub + WS manager; `/ws/matches/{id}`, `/ws/tournaments/{id}`
-- [ ] Scorer console (mobile-first), undo/void, offline queue
-- [ ] Match page with live scoreboard + timeline
-- [ ] Confirm result → bracket advance → standings recompute → notify
-**Demo**: two phones — scorer pushes a goal, viewer sees it in < 1 s; bracket advances.
+- [x] `match_events`, sport rules (football, esports, basketball, generic points), scoring service, optimistic locking (`version` + `If-Match`), idempotent events (`client_id`)
+- [x] WebSocket topics `match:<id>` and `tournament:<id>` on the shared `/api/v1/ws` hub (in-process; Redis only for several API servers)
+- [x] Scorer console (mobile-first, `/scorer/matches/:id`), undo/void, offline queue
+- [x] Match page with live scoreboard + stream + timeline (`/matches/:id`)
+- [x] Finish → organizer confirms → bracket advance → standings recompute → notify; optional stop of the linked streams
+- [x] Tournament stats: top scorers, cards
+**Demo**: two phones — scorer pushes a goal, viewer sees it in < 1 s; bracket advances (e2e test "sprint demo"; measured ~400 ms locally).
 
 ### Sprint 5 (Weeks 9–10) — Streaming, notifications, cricket, admin
 - [x] Native streaming: MediaMTX ingest (browser WHIP, OBS RTMP/WHIP/SRT), WebRTC + HLS player, scoreboard overlay, replays (done early)
-- [x] Link channels to matches (overlay shows the fixture and its official result). Driving it from scorer events: Sprint 4
+- [x] Link channels to matches (overlay shows the fixture and its official result, and the live score from scorer events)
 - [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`). Follow tournaments: not done
 - [ ] Cricket simplified rules + NRR standings
 - [x] Admin console: users and roles. Tournament moderation and audit log: not done

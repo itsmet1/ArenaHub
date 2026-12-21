@@ -122,6 +122,22 @@ phone or browser encoder's frame timing varies. WebRTC is the low-latency path; 
 
 Viewers can toggle **Low latency / Stable** in the player at any time.
 
+## API: live scoring
+
+| Method | Path | Auth |
+|---|---|---|
+| GET | `/api/v1/matches/{id}` | public (draft tournaments: organizer/admin): score, clock, period, sport rules, timeline, `can_score`, `can_confirm`; rosters for scorers. Sends an `ETag` with the match `version` |
+| POST | `/api/v1/matches/{id}/start` | assigned scorer, tournament organizer or admin: `scheduled` → `live` (also reopens a `finished` match) |
+| POST | `/api/v1/matches/{id}/events` | same: `{kind, team_id, player_id?, player_name?, value?, client_id}`. `If-Match: <version>` (409 if stale); a repeated `client_id` returns the existing event (200, else 201) |
+| POST | `/api/v1/matches/{id}/events/{event_id}/undo` | same: voids the event, the score is recomputed |
+| POST | `/api/v1/matches/{id}/clock` | same: `{action: start|stop|set, seconds?}` (periods are `period` events) |
+| POST | `/api/v1/matches/{id}/finish` | same: `live` → `finished`; notifies the captains and the organizer |
+| POST | `/api/v1/matches/{id}/confirm` | tournament organizer or admin: `finished` → `completed` (bracket, standings, champion, notifications). Optional `{winner_team_id}` for a knockout draw. The confirm form then stops the chosen streams with `POST /channels/{slug}/stop` |
+| GET | `/api/v1/tournaments/{id}/stats` | public (drafts private): top scorers and cards from match events |
+
+Events allowed per sport come from `app/services/sports.py`. Cricket has no live scoring and keeps the
+`POST /matches/{id}/result` form, which is refused while a match is live or awaiting confirmation.
+
 ## API: streaming
 
 Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
@@ -138,6 +154,8 @@ and at http://localhost:8000/docs.
 | DELETE | `/api/v1/channels/{slug}` | owner or admin |
 | GET | `/api/v1/channels/{slug}/ingest` | owner or admin: RTMP/SRT/WHIP URLs + stream key |
 | POST | `/api/v1/channels/{slug}/rotate-key` | owner or admin |
+| POST | `/api/v1/channels/{slug}/stop` | owner, admin, or the linked match's organizer: kicks the publisher from MediaMTX and refuses new publishes. Returns `kicked`: true / false (nobody was publishing) / null (MediaMTX unreachable) |
+| POST | `/api/v1/channels/{slug}/resume` | owner or admin: allows publishing again |
 | GET | `/api/v1/channels/{slug}/recordings` | public: replay segments with MP4 URLs |
 | POST | `/api/v1/media/auth` | called by MediaMTX only (checks the stream key) |
 
@@ -178,7 +196,7 @@ Run from `backend/` (Windows: `.venv\Scripts\python`):
 | Situation | Command |
 |---|---|
 | New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
-| Pulled code with new migrations | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations (e.g. `0006_live_scoring`, `0007_channel_stop` from Sprint 4; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
 | Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
 | Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
 | Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |
@@ -233,7 +251,8 @@ Messages are JSON:
 | `{"action": "ping"}` | `{"type": "pong"}` |
 
 Topics: `user:<id>` (your notifications; needs `auth`), `tournament:<id>` (drafts: organizer/admin only),
-`channel:<slug>`, `channels`. Events are only `{"topic", "type": "changed" | "status"}`; the page then refetches
+`match:<id>` (same rule as its tournament), `channel:<slug>`, `channels`. A match change also signals its
+tournament and any channel linked to it, so stream overlays follow the live score. Events are only `{"topic", "type": "changed" | "status"}`; the page then refetches
 through the REST API, so permissions live in one place. Commits are detected with SQLAlchemy session hooks
 (`app/realtime.py`); stream live/viewer changes come from one shared MediaMTX poll that runs only while someone
 watches. The hub is in-process: with several API servers, fan out through Redis pub/sub.

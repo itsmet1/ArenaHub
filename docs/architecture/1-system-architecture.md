@@ -21,11 +21,11 @@ flowchart LR
         RP["Web server / reverse proxy<br/>Vite (dev) · nginx (production)<br/>one HTTPS origin"]
         subgraph API["FastAPI application (backend/app)"]
             R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws"]
-            S["Services<br/>fixtures · standings · sessions · mailer<br/>notifications · rate limits · media client"]
+            S["Services<br/>fixtures · standings · scoring · sport rules · stats<br/>sessions · mailer · notifications · rate limits · media client"]
             RT["Realtime hub<br/>WebSocket topics"]
             M["ORM models<br/>SQLAlchemy"]
         end
-        DB[("PostgreSQL<br/>9 tables")]
+        DB[("PostgreSQL<br/>10 tables")]
         MTX["MediaMTX media server<br/>RTMP · SRT · WebRTC · HLS · recordings"]
         REC[("Recordings<br/>fMP4 files")]
     end
@@ -44,7 +44,7 @@ flowchart LR
     M -. "commit hooks" .-> RT
     ENC -- "RTMP :1935 · SRT :8890<br/>WHIP (WebRTC)" --> MTX
     MTX -- "auth hook: may this key publish?" --> R
-    S -- "status, recording settings<br/>(control API, localhost)" --> MTX
+    S -- "status, recording settings, kick publisher<br/>(control API, localhost)" --> MTX
     MTX --> REC
     S -- "password reset emails<br/>(services/mailer.py)" --> SMTP
 ```
@@ -89,6 +89,38 @@ sequenceDiagram
     API-->>UI: 200 updated match
 ```
 
+## Request flow: a live goal (Sprint 4)
+
+The scorer's phone sends each event once (`client_id`) and only if it saw the latest version of the
+match (`If-Match`). Offline, events wait in a queue in the phone's storage and are sent when it reconnects.
+
+```mermaid
+sequenceDiagram
+    actor Scorer as Scorer's phone (/scorer/matches/{id})
+    participant API as FastAPI router (matches)
+    participant SV as Services (scoring, sport rules)
+    participant DB as PostgreSQL
+    participant HUB as Realtime hub
+    actor Viewer as Viewer (match page / stream overlay)
+
+    Scorer->>API: POST /api/v1/matches/{id}/events<br/>If-Match: 12 · {kind: goal, team, player, client_id}
+    API->>SV: add_event(match, event)
+    SV->>DB: SELECT match FOR UPDATE
+    SV->>SV: version 12 current? sport allows "goal"?
+    SV->>DB: insert match_events (seq + 1), recompute score, version = 13
+    API->>DB: COMMIT
+    DB-->>HUB: after-commit hook: match:{id}, tournament:{id}, channel:{slug} changed
+    API-->>Scorer: 201 match (ETag 13)
+    HUB-->>Viewer: {"topic": "match:42", "type": "changed"}
+    Viewer->>API: GET /api/v1/matches/{id}
+    API-->>Viewer: score, clock, timeline
+    Note over Scorer,Viewer: measured ~400 ms phone to phone on a laptop (e2e "sprint demo")
+```
+
+Ending a match sets it to `finished` and notifies the captains and the organizer. The organizer then
+confirms it on the match page: only then does the winner advance, the table change and the result
+notifications go out, and the organizer may stop the linked streams in the same step.
+
 ## Request flow: going live
 
 ```mermaid
@@ -101,8 +133,8 @@ sequenceDiagram
 
     Caster->>MTX: publish rtmp://host/live/{slug}?key=…
     MTX->>API: POST /api/v1/media/auth (action=publish, path, key)
-    API->>DB: find channel by slug, compare stream key
-    API-->>MTX: 200 allowed (or 401 refused)
+    API->>DB: find channel by slug, compare stream key, check not stopped
+    API-->>MTX: 2xx allowed (or 401 refused)
     MTX-->>Caster: stream accepted, recording starts
     Viewer->>MTX: WebRTC (WHEP) or HLS via /media/*
     MTX->>API: POST /api/v1/media/auth (action=read)
