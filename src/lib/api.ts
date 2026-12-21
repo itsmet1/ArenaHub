@@ -66,6 +66,10 @@ export type Channel = {
   match: MatchLink | null
   playback: { whep: string; hls: string }
   status: LiveStatus
+  /** Set by "Stop stream": encoders are refused until the owner allows streaming again. */
+  stopped_at: string | null
+  /** The owner/admin, or the organizer of the linked fixture's tournament. */
+  can_stop: boolean
 }
 
 export type Ingest = {
@@ -263,6 +267,9 @@ export const api = {
   deleteChannel: (slug: string) => req<void>(`/channels/${slug}`, { method: 'DELETE' }),
   getIngest: (slug: string) => req<Ingest>(`/channels/${slug}/ingest`),
   rotateKey: (slug: string) => req<Ingest>(`/channels/${slug}/rotate-key`, { method: 'POST' }),
+  /** Disconnect the encoder and refuse it until resumed. kicked: null when the media server is down. */
+  stopChannel: (slug: string) => req<{ channel: Channel; kicked: boolean | null }>(`/channels/${slug}/stop`, { method: 'POST' }),
+  resumeChannel: (slug: string) => req<Channel>(`/channels/${slug}/resume`, { method: 'POST' }),
   recordings: (slug: string) => req<Recording[]>(`/channels/${slug}/recordings`),
 }
 

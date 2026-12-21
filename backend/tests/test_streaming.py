@@ -28,6 +28,12 @@ class FakeMedia:
     async def recordings(self, path):
         return self.segments
 
+    kick_result = True
+
+    async def kick_publisher(self, path):
+        self.kicked = [*getattr(self, "kicked", []), path]
+        return self.kick_result
+
 
 @pytest.fixture
 def media():

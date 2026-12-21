@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } from '@/app/kit'
 import { Btn, ErrorBar, Field, inputCls, usePoll } from '@/app/ui'
 import { ResultForm } from './ResultForm'
+import { ConfirmResult } from './live/ConfirmResult'
 
 /** e.g. "GMT+6": the zone kick-offs are entered in (stored with this offset, shown to viewers in theirs). */
 function localZone() {
@@ -180,11 +181,10 @@ function MatchRow({
                     <Radio className="size-3.5" aria-hidden /> {m.status === 'scheduled' ? 'Score live' : 'Open live console'}
                   </Link>
                 ) : null}
-                {ready && (m.status === 'live' || m.status === 'finished') ? (
-                  <p className="text-sm opacity-80">
-                    {m.status === 'live' ? 'Being scored live.' : 'Finished: the result waits for your confirmation.'} The result
-                    form is back once it's confirmed.
-                  </p>
+                {ready && m.status === 'finished' ? (
+                  <ConfirmResult match={m} knockout={knockout} streams={streams} onDone={onChange} />
+                ) : ready && m.status === 'live' ? (
+                  <p className="text-sm opacity-80">Being scored live. Confirm the result here once the scorer finishes.</p>
                 ) : ready ? (
                   <ResultForm key={`${m.id}-${m.status}-${m.home_score}-${m.away_score}`} match={m} knockout={knockout} onSaved={onChange} />
                 ) : (

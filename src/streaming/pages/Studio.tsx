@@ -36,9 +36,11 @@ import {
   ViewerBadge,
   formatDuration,
   inputCls,
+  timeAgo,
   useNow,
   usePoll,
 } from '@/app/ui'
+import { ConfirmButton } from '@/app/kit'
 
 type Mode = 'browser' | 'encoder'
 
@@ -186,6 +188,17 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
           <ErrorBar>Media server unreachable. Start MediaMTX (see backend/README.md) to go live.</ErrorBar>
         ) : null}
 
+        {channel ? (
+          <StopControl
+            channel={channel}
+            onStop={async () => {
+              if (browserLive || bc.phase === 'connecting') bc.endLive()
+              setData((await api.stopChannel(slug)).channel)
+            }}
+            onResume={async () => setData(await api.resumeChannel(slug))}
+          />
+        ) : null}
+
         <div className="grid gap-6 lg:grid-cols-12">
           {/* ---------------------------------------------------- left: source */}
           <div className="flex flex-col gap-4 lg:col-span-8">
@@ -201,7 +214,7 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
             />
 
             {mode === 'browser' ? (
-              <BrowserPanel bc={bc} channel={channel} ready />
+              <BrowserPanel bc={bc} channel={channel} ready={!channel?.stopped_at} />
             ) : (
               <EncoderPanel channel={channel} ingest={ingest} slug={slug} onRotated={onIngest} />
             )}
@@ -225,6 +238,54 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
         </div>
       </div>
     </Page>
+  )
+}
+
+/* ======================================================================= stop */
+
+/** End a broadcast from any source (this browser, OBS, a phone app) so it can't simply reconnect. */
+function StopControl({ channel, onStop, onResume }: { channel: Channel; onStop: () => Promise<void>; onResume: () => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null)
+  const act = (fn: () => Promise<void>) => async () => {
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  if (channel.stopped_at) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-foreground/5 p-4" role="status">
+        <p className="text-sm">
+          <strong>Stream stopped</strong> {timeAgo(channel.stopped_at)}. Encoders can't connect until you allow it again; the
+          stream key stays the same.
+        </p>
+        {channel.can_manage ? (
+          <Btn variant="solid" onClick={act(onResume)}>
+            <Radio className="size-4" aria-hidden /> Allow streaming again
+          </Btn>
+        ) : null}
+        {error ? <ErrorBar>{error}</ErrorBar> : null}
+      </div>
+    )
+  }
+  if (!channel.status.live || !channel.can_stop) return null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-primary p-4">
+      <p className="text-sm">
+        On air. <strong>Stop stream</strong> disconnects whatever is broadcasting (OBS, a phone app or this browser) and keeps it
+        from reconnecting.
+      </p>
+      <ConfirmButton
+        label="Stop stream"
+        icon={<Square className="size-4 fill-current" aria-hidden />}
+        question="Stop the broadcast for every viewer?"
+        confirmLabel="Yes, stop it"
+        onConfirm={act(onStop)}
+      />
+      {error ? <ErrorBar>{error}</ErrorBar> : null}
+    </div>
   )
 }
 

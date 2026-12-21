@@ -409,6 +409,51 @@ test('anyone can follow a match page live, and fixtures show the live score', as
   await scorer.api.dispose()
 })
 
+test('organizer confirms a finished match and stops its stream in the same step', async ({ browser }) => {
+  const scorer = await apiAs('scorer@arenahub.dev')
+  const organizer = await apiAs('organizer@arenahub.dev')
+  // the match the phone test finished at 1–0
+  const assigned = await (await scorer.api.get('/api/v1/matches/assigned', { headers: scorer.headers })).json()
+  const match = assigned.find((m: { status: string }) => m.status === 'finished')
+  expect(match).toBeTruthy()
+  const link = await organizer.api.patch('/api/v1/channels/campus-cup-live', { headers: organizer.headers, data: { match_id: match.id } })
+  expect(link.ok()).toBeTruthy()
+  const notes = await (await organizer.api.get('/api/v1/notifications', { headers: organizer.headers })).json()
+  expect(notes.some((n: { type: string; link: string }) => n.type === 'match_finished' && n.link === `/matches/${match.id}`)).toBeTruthy()
+
+  const context = await browser.newContext()
+  const org = await context.newPage()
+  org.on('pageerror', (e) => consoleErrors.push(e.message))
+  await org.route('**/api/v1/channels/*/recordings', (r) => r.fulfill({ json: [] }))
+  await org.goto('/login')
+  await org.getByLabel('Email').fill('organizer@arenahub.dev')
+  await org.getByLabel('Password', { exact: true }).fill('arena123')
+  await org.getByRole('button', { name: /^sign in$/i }).click()
+  await org.waitForURL(/\/tournaments$/)
+
+  await org.goto(`/matches/${match.id}`)
+  const panel = org.getByRole('region', { name: 'Confirm result' })
+  await expect(panel).toContainText(`${match.home_team.name} ${match.home_score}–${match.away_score} ${match.away_team.name}`)
+  const stopToggle = panel.getByRole('switch', { name: /Also stop the stream “Campus Cup · Live”/ })
+  await expect(stopToggle).toHaveAttribute('aria-checked', 'false') // not on air in this test run
+  await stopToggle.click()
+  await panel.getByRole('button', { name: 'Confirm result' }).click()
+  await expect(org.getByText('Full time')).toBeVisible()
+  await expect(panel).toHaveCount(0)
+
+  // the stream is stopped: its encoder can't reconnect until the owner allows it again
+  await org.goto('/studio/campus-cup-live')
+  await expect(org.getByText('Stream stopped')).toBeVisible()
+  await org.getByRole('button', { name: 'Allow streaming again' }).click()
+  await expect(org.getByText('Stream stopped')).toHaveCount(0)
+  const channel = await (await organizer.api.get('/api/v1/channels/campus-cup-live', { headers: organizer.headers })).json()
+  expect(channel.stopped_at).toBeNull()
+
+  await context.close()
+  await scorer.api.dispose()
+  await organizer.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

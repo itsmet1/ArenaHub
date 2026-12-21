@@ -8,13 +8,14 @@ import { Container, Loading, StatusBadge, formatWhen } from '@/app/kit'
 import { ErrorBar, LiveBadge, Page, Tag, usePoll } from '@/app/ui'
 import { Player } from '@/streaming/Player'
 import { Timeline } from '../live/Timeline'
+import { ConfirmResult } from '../live/ConfirmResult'
 
 /** /matches/:id — anyone can follow a match: live score, clock, timeline and its stream. */
 export function MatchPage() {
   const id = Number(useParams().id)
-  const { data: m, error } = usePoll(() => matchesApi.live(id), 5000, [id], [`match:${id}`])
+  const { data: m, error, refresh } = usePoll(() => matchesApi.live(id), 5000, [id], [`match:${id}`])
   // Streams showing this fixture ("channels" fires when one goes on/off air or its overlay changes).
-  const { data: channels } = usePoll(
+  const { data: channels, refresh: refreshStreams } = usePoll(
     () => (m ? api.listChannels({ tournamentId: m.tournament_id }) : Promise.resolve([])),
     30_000,
     [m?.tournament_id],
@@ -71,6 +72,18 @@ export function MatchPage() {
         </div>
 
         <Scoreboard m={m} />
+
+        {m.can_confirm && m.status === 'finished' ? (
+          <ConfirmResult
+            match={m}
+            knockout={m.tournament_format === 'knockout'}
+            streams={streams}
+            onDone={() => {
+              void refresh()
+              void refreshStreams()
+            }}
+          />
+        ) : null}
 
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm opacity-80">
           <span className="flex items-center gap-1.5">

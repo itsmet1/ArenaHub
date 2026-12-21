@@ -239,6 +239,13 @@ def finish_match(match_id: int, response: Response, db: Session = Depends(get_db
     """The scorer is done; the result waits for the organizer."""
     m = scored_match(db, match_id, user, if_match)
     scoring.finish(m)
+    score = f"{m.home_team.name} {m.home_score}–{m.away_score} {m.away_team.name}"
+    link = f"/matches/{m.id}"
+    notify_team_captains(db, [m.home_team, m.away_team], "match_finished",
+                         f"Full time: {score} ({m.tournament.name}). The result is waiting for the organizer.", link)
+    if m.tournament.organizer_id != user.id:
+        notify(db, m.tournament.organizer_id, "match_finished",
+               f"{score} has finished. Review and confirm the result.", link)
     db.commit()
     return live_view(m, user, response)
 

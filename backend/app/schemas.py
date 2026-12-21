@@ -437,6 +437,16 @@ class ChannelOut(BaseModel):
     match: Optional[MatchLink] = None
     playback: PlaybackUrls
     status: LiveOut
+    # "Stop stream": encoders are refused until the owner allows streaming again.
+    stopped_at: Optional[datetime] = None
+    # True for the owner/admin and for the organizer of the linked fixture's tournament.
+    can_stop: bool = False
+
+
+class ChannelStopped(BaseModel):
+    channel: ChannelOut
+    # True: the encoder was disconnected; False: nothing was publishing; None: media server unreachable.
+    kicked: Optional[bool]
 
 
 class IngestOut(BaseModel):

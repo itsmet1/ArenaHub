@@ -26,6 +26,7 @@ from ..schemas import (
     ChannelCreated,
     ChannelList,
     ChannelOut,
+    ChannelStopped,
     ChannelUpdate,
     IngestOut,
     LiveOut,
@@ -44,6 +45,15 @@ WHIP_USER = "publisher"
 
 def can_manage(user: Optional[User], ch: Channel) -> bool:
     return user is not None and (user.role == Role.admin or user.id == ch.owner_id)
+
+
+def can_stop(user: Optional[User], ch: Channel) -> bool:
+    """The channel's owner or an admin, and the organizer whose fixture the stream shows (so
+    confirming a result can end its broadcast)."""
+    if can_manage(user, ch):
+        return True
+    m = ch.match
+    return user is not None and m is not None and user.id == m.tournament.organizer_id
 
 
 def match_link(m: Match) -> MatchLink:
@@ -118,6 +128,8 @@ def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None
         slug=ch.slug,
         owner=UserBrief.model_validate(ch.owner),
         can_manage=can_manage(user, ch),
+        can_stop=can_stop(user, ch),
+        stopped_at=ch.stopped_at,
         title=ch.title,
         sport=ch.sport,  # type: ignore[arg-type]
         description=ch.description,
@@ -339,6 +351,39 @@ def rotate_key(
     ch.updated_at = utcnow()
     db.commit()
     return ingest_for(ch, s, request)
+
+
+@router.post("/{slug}/stop", response_model=ChannelStopped)
+async def stop_channel(
+    ch: Channel = Depends(get_channel),
+    db: Session = Depends(get_db),
+    media: MediaClient = Depends(get_media),
+    s: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
+):
+    """End the broadcast: disconnect the encoder (OBS, phone app or browser) and refuse it until
+    the owner allows streaming again, so it can't simply reconnect."""
+    if not can_stop(user, ch):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the channel's owner or the fixture's organizer can stop it")
+    if ch.stopped_at is None:
+        ch.stopped_at = utcnow()
+        db.commit()
+    kicked = await media.kick_publisher(ch.media_path)
+    return ChannelStopped(channel=to_out(ch, await media.path_status(ch.media_path), s, user), kicked=kicked)
+
+
+@router.post("/{slug}/resume", response_model=ChannelOut)
+async def resume_channel(
+    ch: Channel = Depends(owned_channel),
+    db: Session = Depends(get_db),
+    media: MediaClient = Depends(get_media),
+    s: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
+):
+    """Allow encoders to publish again after a stop."""
+    ch.stopped_at = None
+    db.commit()
+    return to_out(ch, await media.path_status(ch.media_path), s, user)
 
 
 @router.get("/{slug}/recordings", response_model=List[Recording])
