@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Trophy } from 'lucide-react'
 import type { Match } from '@/lib/api'
@@ -9,6 +10,7 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
   const team = side === 'home' ? m.home_team : m.away_team
   const score = side === 'home' ? m.home_score : m.away_score
   const done = m.status === 'completed'
+  const inPlay = m.status === 'live' || m.status === 'finished'
   const won = Boolean(team && done && m.winner_team_id === team.id)
   const lost = Boolean(team && done && !m.is_bye && !won)
   return (
@@ -23,8 +25,30 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
       <span className={cn('truncate', !team && 'font-normal opacity-35', lost && 'opacity-50')}>
         {team ? team.name : m.is_bye ? 'Bye' : 'TBD'}
       </span>
-      {team && done && !m.is_bye ? <span className="font-mono">{score}</span> : null}
+      {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary')}>{score ?? 0}</span> : null}
     </div>
+  )
+}
+
+function MatchBox({ m }: { m: Match }) {
+  const rows = (
+    <>
+      <TeamRow m={m} side="home" />
+      <TeamRow m={m} side="away" />
+      {m.status === 'live' ? (
+        <span className="absolute -right-1 -top-1 size-2.5 animate-blink rounded-full bg-primary" aria-label="Live" />
+      ) : null}
+    </>
+  )
+  if (m.is_bye || !(m.home_team || m.away_team)) return <div className="relative flex flex-col gap-px">{rows}</div>
+  return (
+    <Link
+      to={`/matches/${m.id}`}
+      aria-label={`Match page: ${m.home_team?.name ?? 'TBD'} vs ${m.away_team?.name ?? 'TBD'}`}
+      className="relative flex flex-col gap-px outline-offset-2 transition-opacity hover:opacity-80"
+    >
+      {rows}
+    </Link>
   )
 }
 
@@ -50,10 +74,7 @@ export function BracketView({ matches, champion }: { matches: Match[]; champion:
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.4, delay: r * 0.12 + i * 0.03 }}
                 >
-                  <div className="flex flex-col gap-px">
-                    <TeamRow m={m} side="home" />
-                    <TeamRow m={m} side="away" />
-                  </div>
+                  <MatchBox m={m} />
                 </motion.div>
               ))}
             </div>

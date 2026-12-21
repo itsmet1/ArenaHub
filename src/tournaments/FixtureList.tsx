@@ -99,6 +99,7 @@ function MatchRow({
   const awayWon = done && m.winner_team_id != null && m.winner_team_id === m.away_team?.id
   const penalties = done && knockout && m.home_score === m.away_score
   const ready = Boolean(m.home_team && m.away_team)
+  const inPlay = m.status === 'live' || m.status === 'finished'
 
   return (
     <li className={cn('border-2 border-foreground transition-colors', open && 'bg-foreground/5')}>
@@ -106,14 +107,21 @@ function MatchRow({
         <span className={cn('truncate text-right text-lg font-bold uppercase md:text-xl', done && !homeWon && 'opacity-50')}>
           {m.home_team?.name ?? 'TBD'}
         </span>
-        <span
+        <Link
+          to={`/matches/${m.id}`}
+          aria-label={`Match page: ${m.home_team?.name ?? 'TBD'} vs ${m.away_team?.name ?? 'TBD'}`}
           className={cn(
-            'display min-w-24 px-3 py-1 text-center text-3xl md:text-4xl',
-            done ? 'bg-foreground text-primary' : 'border-2 border-foreground/30 text-2xl opacity-60 md:text-2xl',
+            'display relative min-w-24 px-3 py-1 text-center text-3xl transition-colors md:text-4xl',
+            done && 'bg-foreground text-primary hover:bg-primary hover:text-primary-foreground',
+            inPlay && 'border-2 border-primary text-primary hover:bg-primary hover:text-primary-foreground',
+            !done && !inPlay && 'border-2 border-foreground/30 text-2xl opacity-60 hover:opacity-100 md:text-2xl',
           )}
         >
-          {done ? `${m.home_score}–${m.away_score}` : 'VS'}
-        </span>
+          {done || inPlay ? `${m.home_score ?? 0}–${m.away_score ?? 0}` : 'VS'}
+          {m.status === 'live' ? (
+            <span className="absolute -right-1.5 -top-1.5 size-3 animate-blink rounded-full bg-primary" aria-hidden />
+          ) : null}
+        </Link>
         <span className={cn('truncate text-lg font-bold uppercase md:text-xl', done && !awayWon && 'opacity-50')}>
           {m.away_team?.name ?? 'TBD'}
         </span>

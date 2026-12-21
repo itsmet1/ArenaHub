@@ -365,7 +365,7 @@ export function LiveBadge({ live, className }: { live: boolean; className?: stri
   return (
     <span
       className={cn(
-        'flex items-center gap-2 px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest',
+        'flex items-center gap-2 whitespace-nowrap px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest',
         live ? 'bg-primary text-primary-foreground' : 'bg-foreground text-background',
         className,
       )}

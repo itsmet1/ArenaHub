@@ -6,7 +6,6 @@ import {
   can,
   matchesApi,
   type EventKindInfo,
-  type MatchEvent,
   type MatchLive,
   type RosterPlayer,
 } from '@/lib/api'
@@ -16,8 +15,9 @@ import { cn } from '@/lib/utils'
 import { RequireUser } from '@/app/Gate'
 import { ConfirmButton, Container, Loading, StatusBadge } from '@/app/kit'
 import { Btn, ErrorBar, Page, inputCls, usePoll } from '@/app/ui'
-import { useEventQueue, type PendingEvent } from '../live/useEventQueue'
-import { kindLabel, minuteAt, scoreWith, teamName } from '../live/score'
+import { useEventQueue } from '../live/useEventQueue'
+import { minuteAt, scoreWith } from '../live/score'
+import { Timeline } from '../live/Timeline'
 
 /** /scorer/matches/:id — the live scoring console, built for a phone held at the touchline. */
 export function ScoreMatch() {
@@ -188,7 +188,7 @@ function Console() {
           </p>
         )}
 
-        <Timeline m={m} pending={queue.pending} />
+        <Timeline m={m} pending={queue.pending} showUndone />
       </Container>
 
       {picking ? (
@@ -367,49 +367,6 @@ function ClockBar({ m, seconds, busy, controls, onRun }: { m: MatchLive; seconds
         </Btn>
       )}
     </div>
-  )
-}
-
-function Timeline({ m, pending }: { m: MatchLive; pending: PendingEvent[] }) {
-  const stored = [...m.events].reverse()
-  if (!stored.length && !pending.length) return null
-  return (
-    <section className="flex flex-col gap-2" aria-label="Timeline">
-      <h2 className="display border-b-2 border-foreground pb-1 text-3xl">Timeline</h2>
-      <ol className="flex flex-col">
-        {[...pending].reverse().map((p) => (
-          <TimelineRow key={p.client_id} m={m} e={{ ...p, minute: p.minute ?? null, voided: false }} waiting />
-        ))}
-        {stored.map((e) => (
-          <TimelineRow key={e.id} m={m} e={e} />
-        ))}
-      </ol>
-    </section>
-  )
-}
-
-type Row = Pick<MatchEvent, 'kind' | 'minute' | 'voided'> & { team_id?: number | null; player_name?: string | null; player_id?: number | null; value?: number; period?: string | null }
-
-function TimelineRow({ m, e, waiting }: { m: MatchLive; e: Row; waiting?: boolean }) {
-  const player = e.player_name ?? [...m.home_players, ...m.away_players].find((p) => p.id === e.player_id)?.name
-  const isPeriod = e.kind === 'period'
-  return (
-    <li className={cn('flex items-center gap-3 border-b border-foreground/15 py-2.5 text-sm', e.voided && 'opacity-40', waiting && 'opacity-60')}>
-      <span className="w-10 shrink-0 font-mono text-xs tabular-nums opacity-70">{e.minute != null ? `${e.minute}′` : ''}</span>
-      <span className={cn('flex-1', e.voided && 'line-through')}>
-        {isPeriod ? (
-          <strong className="uppercase">{e.period}</strong>
-        ) : (
-          <>
-            <strong>{kindLabel(m.rules, e.kind)}</strong>
-            {e.value && e.value > 1 ? ` +${e.value}` : ''} · {teamName(m, e.team_id)}
-            {player ? ` · ${player}` : ''}
-          </>
-        )}
-      </span>
-      {waiting ? <span className="font-mono text-[10px] uppercase tracking-widest">waiting to send</span> : null}
-      {e.voided ? <span className="font-mono text-[10px] uppercase tracking-widest">undone</span> : null}
-    </li>
   )
 }
 

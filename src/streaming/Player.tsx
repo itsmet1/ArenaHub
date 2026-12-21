@@ -47,16 +47,16 @@ export function ScoreOverlay({ sb, className }: { sb: Scoreboard; className?: st
   const clock = useClockLabel(sb)
   if (!sb.visible || !(sb.home_team || sb.away_team)) return null
   return (
-    <div className={cn('flex items-stretch font-mono text-sm font-bold md:text-base', className)}>
+    <div className={cn('flex min-w-0 items-stretch whitespace-nowrap font-mono text-[11px] font-bold sm:text-sm md:text-base', className)}>
       {clock ? (
-        <span className="flex items-center bg-primary px-3 tabular-nums text-primary-foreground" data-testid="overlay-clock">
+        <span className="flex items-center bg-primary px-2 tabular-nums text-primary-foreground sm:px-3" data-testid="overlay-clock">
           {clock}
         </span>
       ) : null}
-      <span className="flex items-center gap-3 bg-foreground px-4 py-2 uppercase text-background">
+      <span className="flex min-w-0 items-center gap-2 bg-foreground px-2.5 py-1.5 uppercase text-background sm:gap-3 sm:px-4 sm:py-2">
         {sb.home_team || 'Home'}
         <span
-          className="flex text-xl text-primary md:text-2xl"
+          className="flex text-base text-primary sm:text-xl md:text-2xl"
           aria-live="polite"
           aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
         >

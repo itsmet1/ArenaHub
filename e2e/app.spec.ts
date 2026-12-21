@@ -361,6 +361,54 @@ test('scorer runs a match from a phone, including a goal tapped with no signal',
   await context.close()
 })
 
+test('anyone can follow a match page live, and fixtures show the live score', async ({ browser }) => {
+  const scorer = await apiAs('scorer@arenahub.dev')
+  const assigned = await (await scorer.api.get('/api/v1/matches/assigned', { headers: scorer.headers })).json()
+  const match = assigned.find((m: { status: string; home_team: unknown; away_team: unknown }) =>
+    m.status === 'scheduled' && m.home_team && m.away_team)
+  expect(match).toBeTruthy()
+  const live = await (await scorer.api.get(`/api/v1/matches/${match.id}`, { headers: scorer.headers })).json()
+  const send = (path: string, data?: object) =>
+    scorer.api.post(`/api/v1/matches/${match.id}/${path}`, { headers: scorer.headers, data })
+
+  const viewer = await browser.newPage() // signed out
+  viewer.on('pageerror', (e) => consoleErrors.push(e.message))
+  await viewer.goto(`/matches/${match.id}`)
+  const score = viewer.getByTestId('match-score')
+  await expect(score).toHaveText('VS')
+  await expect(viewer.getByText('Not started yet')).toBeVisible()
+
+  expect((await send('start')).ok()).toBeTruthy()
+  expect((await send('events', { kind: 'period', period: '1st half' })).ok()).toBeTruthy()
+  expect((await send('clock', { action: 'start' })).ok()).toBeTruthy()
+  const striker = live.home_players[0]
+  expect((await send('events', { kind: 'goal', team_id: match.home_team.id, player_id: striker.id })).status()).toBe(201)
+  expect((await send('events', { kind: 'yellow', team_id: match.away_team.id })).status()).toBe(201)
+
+  await expect(score).toHaveText('1–0', { timeout: 2000 })
+  await expect(viewer.getByText('Live', { exact: true }).first()).toBeVisible()
+  const timeline = viewer.getByRole('region', { name: 'Timeline' })
+  await expect(timeline).toContainText(`Goal · ${match.home_team.name} · ${striker.name}`)
+  await expect(timeline).toContainText('Yellow card')
+  await expect(viewer.getByTestId('match-clock')).toHaveText(/^00:0\d$/)
+
+  // an undone goal disappears from the public timeline and the score
+  const state = await (await send('events', { kind: 'goal', team_id: match.away_team.id })).json()
+  await expect(score).toHaveText('1–1', { timeout: 2000 })
+  expect((await send(`events/${state.events.at(-1).id}/undo`)).ok()).toBeTruthy()
+  await expect(score).toHaveText('1–0', { timeout: 2000 })
+  await expect(timeline.getByText('undone')).toHaveCount(0)
+
+  // the tournament's fixture list shows the live score and leads to the match page
+  await viewer.goto(`/tournaments/${match.tournament_id}?tab=fixtures`)
+  const link = viewer.getByRole('link', { name: `Match page: ${match.home_team.name} vs ${match.away_team.name}` })
+  await expect(link).toHaveText('1–0')
+  await link.click()
+  await expect(viewer).toHaveURL(new RegExp(`/matches/${match.id}$`))
+  await viewer.close()
+  await scorer.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })
