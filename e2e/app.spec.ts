@@ -133,6 +133,23 @@ test('organizer reviews teams, enters a result and creates a tournament', async 
   await expect(page.getByRole('heading', { name: 'Freshers Futsal' })).toBeVisible()
   await page.getByRole('button', { name: 'Open registration' }).click()
   await expect(page.getByRole('button', { name: 'Close registration' })).toBeVisible()
+
+  // Cricket asks for overs per innings and switches the league points to 2 · 1 · 0.
+  await page.goto('/tournaments/new')
+  await page.getByLabel('Name').fill('Evening T10')
+  await page.getByRole('button', { name: 'League' }).click()
+  await expect(page.getByLabel('Overs per innings')).toHaveCount(0)
+  await page.getByLabel('Sport').selectOption('cricket')
+  await expect(page.getByLabel('Win')).toHaveValue('2')
+  await expect(page.getByLabel('Tie / no result')).toHaveValue('1')
+  await page.getByLabel('Overs per innings').fill('10')
+  await page.getByLabel('Min squad').fill('1')
+  await page.getByRole('button', { name: /create draft/i }).click()
+  await page.waitForURL(/\/tournaments\/\d+$/)
+  const facts = page.locator('dl').first()
+  await expect(facts.getByText('Overs per innings')).toBeVisible()
+  await expect(facts.getByText('2 · 1 · 0')).toBeVisible()
+  await page.goto('/tournaments') // a draft is hidden once signed out: leave it before logging out
   await logout()
 })
 

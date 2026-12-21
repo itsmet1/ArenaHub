@@ -1,7 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { can, sportLabel, tournamentsApi, type Category, type Format } from '@/lib/api'
+import {
+  CRICKET_POINTS,
+  DEFAULT_OVERS,
+  DEFAULT_POINTS,
+  can,
+  isCricket,
+  sportLabel,
+  tournamentsApi,
+  type Category,
+  type Format,
+} from '@/lib/api'
 import { RequireUser } from '@/app/Gate'
 import { Container, PageHeader } from '@/app/kit'
 import { ErrorBar, Field, Page, Segmented, inputCls } from '@/app/ui'
@@ -63,7 +73,19 @@ function Form() {
   const [maxTeams, setMaxTeams] = useState(8)
   const [minSquad, setMinSquad] = useState(5)
   const [maxSquad, setMaxSquad] = useState(15)
-  const [points, setPoints] = useState({ win: 3, draw: 1, loss: 0 })
+  const [points, setPointsState] = useState(DEFAULT_POINTS)
+  // Until the organizer edits the points, they follow the sport's usual values.
+  const [pointsEdited, setPointsEdited] = useState(false)
+  const setPoints = (p: typeof points) => {
+    setPointsState(p)
+    setPointsEdited(true)
+  }
+  const [overs, setOvers] = useState(DEFAULT_OVERS)
+  const cricket = isCricket(sport)
+  const chooseSport = (s: string) => {
+    setSport(s)
+    if (!pointsEdited) setPointsState(isCricket(s) ? CRICKET_POINTS : DEFAULT_POINTS)
+  }
   const [rules, setRules] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -90,6 +112,7 @@ function Form() {
         points_win: points.win,
         points_draw: points.draw,
         points_loss: points.loss,
+        overs_per_innings: cricket ? overs : null,
       })
       nav(`/tournaments/${t.id}`)
     } catch (err) {
@@ -148,7 +171,7 @@ function Form() {
                   value={category}
                   onChange={(c) => {
                     setCategory(c)
-                    setSport(SPORTS[c][0])
+                    chooseSport(SPORTS[c][0])
                   }}
                   options={[
                     { value: 'sports', label: 'Sports' },
@@ -173,7 +196,7 @@ function Form() {
 
             <div className="grid gap-6 md:grid-cols-3">
               <Field label={category === 'esports' ? 'Game' : 'Sport'}>
-                <select className={inputCls} value={sport} onChange={(e) => setSport(e.target.value)}>
+                <select className={inputCls} value={sport} onChange={(e) => chooseSport(e.target.value)}>
                   {SPORTS[category].map((s) => (
                     <option key={s} value={s}>
                       {sportLabel(s)}
@@ -199,11 +222,27 @@ function Form() {
               <NumberField label="Max squad" value={maxSquad} onChange={setMaxSquad} min={1} max={50} />
             </div>
 
+            {cricket ? (
+              <div className="grid gap-6 md:grid-cols-3">
+                <Field label="Overs per innings" hint="T20 = 20, T10 = 10. Used for net run rate.">
+                  <input
+                    type="number"
+                    className={inputCls}
+                    min={1}
+                    max={50}
+                    required
+                    value={Number.isNaN(overs) ? '' : overs}
+                    onChange={(e) => setOvers(e.target.valueAsNumber)}
+                  />
+                </Field>
+              </div>
+            ) : null}
+
             {format === 'league' ? (
               <fieldset className="grid gap-6 border-2 border-dashed border-foreground p-4 md:grid-cols-3">
                 <legend className="px-2 font-mono text-xs uppercase tracking-widest">League points</legend>
                 <NumberField label="Win" value={points.win} onChange={(v) => setPoints({ ...points, win: v })} min={0} max={10} />
-                <NumberField label="Draw" value={points.draw} onChange={(v) => setPoints({ ...points, draw: v })} min={0} max={10} />
+                <NumberField label={cricket ? 'Tie / no result' : 'Draw'} value={points.draw} onChange={(v) => setPoints({ ...points, draw: v })} min={0} max={10} />
                 <NumberField label="Loss" value={points.loss} onChange={(v) => setPoints({ ...points, loss: v })} min={0} max={10} />
               </fieldset>
             ) : null}

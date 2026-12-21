@@ -76,11 +76,27 @@ class TournamentIn(BaseModel):
     points_win: int = Field(default=3, ge=0, le=10)
     points_draw: int = Field(default=1, ge=0, le=10)
     points_loss: int = Field(default=0, ge=0, le=10)
+    # Cricket only (left out: 20). Ignored for other sports.
+    overs_per_innings: int | None = Field(default=None, ge=1, le=50)
 
     @model_validator(mode="after")
     def check_squad(self):
         if self.min_squad > self.max_squad:
             raise ValueError("min_squad can't be larger than max_squad")
+        return self
+
+    @model_validator(mode="after")
+    def cricket_defaults(self):
+        from .services.sports import CRICKET_POINTS, DEFAULT_OVERS, is_cricket
+
+        if not is_cricket(self.sport):
+            self.overs_per_innings = None
+            return self
+        if self.overs_per_innings is None:
+            self.overs_per_innings = DEFAULT_OVERS
+        # Cricket tables usually give 2 for a win and 1 for a tie or no result.
+        if not {"points_win", "points_draw", "points_loss"} & self.model_fields_set:
+            self.points_win, self.points_draw, self.points_loss = CRICKET_POINTS
         return self
 
 
@@ -91,8 +107,9 @@ class TournamentUpdate(BaseModel):
     venue: str | None = None
     rules: str | None = None
     max_teams: int | None = Field(default=None, ge=2, le=64)
+    overs_per_innings: int | None = Field(default=None, ge=1, le=50)  # cricket only
 
-    @field_validator("name", "max_teams")
+    @field_validator("name", "max_teams", "overs_per_innings")
     @classmethod
     def _not_null(cls, v):
         # Leaving a field out means "don't change it"; an explicit null can't clear a required field.
@@ -122,6 +139,7 @@ class TournamentOut(ORM):
     points_win: int
     points_draw: int
     points_loss: int
+    overs_per_innings: int | None
     organizer: UserBrief
     champion_team_id: int | None
     approved_teams: int = 0
@@ -209,6 +227,13 @@ class MatchOut(ORM):
     venue: str | None
     scorer: UserBrief | None
     next_match_id: int | None
+    # Cricket only (null otherwise): runs are the scores above; balls are legal deliveries.
+    home_wickets: int | None = None
+    away_wickets: int | None = None
+    home_balls: int | None = None
+    away_balls: int | None = None
+    batted_first_team_id: int | None = None
+    no_result: bool = False
 
 
 class MatchWithTournament(MatchOut):

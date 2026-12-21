@@ -8,7 +8,7 @@ import os
 
 import pytest
 from alembic import command
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import create_engine, func, inspect, select, text
 
 from app import seed
 from app.main import check_database_revision
@@ -176,4 +176,46 @@ def test_live_scoring_round_trips(engine):
     engine.dispose()
     with engine.begin() as c:
         c.execute(text("UPDATE matches SET status = 'finished' WHERE id = :m"), {"m": match_id})
+    check_database_revision(engine)
+
+
+def test_cricket_round_trips(engine):
+    """0008 adds the cricket columns and gives existing cricket tournaments a 20-over quota."""
+    seed.run(engine)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0007_channel_stop")
+        t_id = c.scalar(text("SELECT id FROM tournaments ORDER BY id LIMIT 1"))
+        c.execute(text("UPDATE tournaments SET sport = ' Cricket' WHERE id = :t"), {"t": t_id})
+    engine.dispose()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        overs = dict(c.execute(text("SELECT id, overs_per_innings FROM tournaments")).all())
+        assert overs[t_id] == 20
+        assert all(v is None for k, v in overs.items() if k != t_id)
+        match_id, home = c.execute(text(
+            "SELECT id, home_team_id FROM matches WHERE home_team_id IS NOT NULL ORDER BY id LIMIT 1")).one()
+        c.execute(text("UPDATE matches SET home_wickets = 10, home_balls = 111, batted_first_team_id = :h "
+                       "WHERE id = :m"), {"m": match_id, "h": home})
+        assert c.scalar(text("SELECT no_result FROM matches WHERE id = :m"), {"m": match_id}) in (False, 0)
+    fks = inspect(engine).get_foreign_keys("matches")
+    assert any(fk["constrained_columns"] == ["batted_first_team_id"] and fk["referred_table"] == "teams"
+               for fk in fks)
+    if engine.dialect.name == "postgresql":  # SQLite only enforces foreign keys when asked to
+        with pytest.raises(Exception):
+            with engine.begin() as c:
+                c.execute(text("UPDATE matches SET batted_first_team_id = 999999 WHERE id = :m"),
+                          {"m": match_id})
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0007_channel_stop")
+    engine.dispose()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
     check_database_revision(engine)

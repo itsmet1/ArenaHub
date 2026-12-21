@@ -4,7 +4,7 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -90,6 +90,8 @@ class Tournament(Base):
     points_win: Mapped[int] = mapped_column(Integer, default=3)
     points_draw: Mapped[int] = mapped_column(Integer, default=1)
     points_loss: Mapped[int] = mapped_column(Integer, default=0)
+    # Cricket only: the overs each side may bat (net run rate counts an all-out side as using them all).
+    overs_per_innings: Mapped[int | None] = mapped_column(Integer, nullable=True)
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     champion_team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", use_alter=True), nullable=True
@@ -176,6 +178,14 @@ class Match(Base):
     clock_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Cricket: runs are home_score / away_score; these add wickets lost and legal balls faced
+    # (18.3 overs = 111 balls). no_result = abandoned: tie points each, left out of net run rate.
+    home_wickets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_wickets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    home_balls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_balls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    batted_first_team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    no_result: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
 
     tournament: Mapped[Tournament] = relationship(back_populates="matches")
     home_team: Mapped[Team | None] = relationship(foreign_keys=[home_team_id])

@@ -32,6 +32,7 @@ from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
 from ..services.notifications import approved_teams, notify, notify_team_captains
 from ..services.standings import compute_standings
+from ..services.sports import is_cricket
 from ..services.stats import compute_stats
 from ..services.team_members import build_players
 from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
@@ -108,6 +109,11 @@ def update_tournament(
         approved = sum(1 for team in t.teams if team.status == TeamStatus.approved)
         if changes["max_teams"] < approved:
             raise HTTPException(400, f"{approved} teams are already approved; the limit can't be lower")
+    if "overs_per_innings" in changes and changes["overs_per_innings"] != t.overs_per_innings:
+        if not is_cricket(t.sport):
+            raise HTTPException(400, "Overs per innings only applies to cricket")
+        if any(m.status != MatchStatus.scheduled and not m.is_bye for m in t.matches):
+            raise HTTPException(400, "Overs per innings can't change once a match has been played")
     for field, value in changes.items():
         setattr(t, field, value)
     db.commit()

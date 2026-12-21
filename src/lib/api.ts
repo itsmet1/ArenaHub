@@ -311,6 +311,8 @@ export type Tournament = {
   points_win: number
   points_draw: number
   points_loss: number
+  /** Cricket only; null for other sports. */
+  overs_per_innings: number | null
   organizer: UserBrief
   champion_team_id: number | null
   approved_teams: number
@@ -333,6 +335,7 @@ export type TournamentInput = {
   points_win: number
   points_draw: number
   points_loss: number
+  overs_per_innings?: number | null
 }
 
 export type Player = { id: number; name: string; username: string | null; jersey_number: number | null; position: string | null; member_status: 'pending' | 'accepted' | 'declined' }
@@ -369,6 +372,13 @@ export type Match = {
   venue: string | null
   scorer: UserBrief | null
   next_match_id: number | null
+  /** Cricket only (null otherwise). Runs are home_score / away_score; balls are legal deliveries. */
+  home_wickets: number | null
+  away_wickets: number | null
+  home_balls: number | null
+  away_balls: number | null
+  batted_first_team_id: number | null
+  no_result: boolean
 }
 
 export type AssignedMatch = Match & { tournament_name: string }
@@ -586,5 +596,12 @@ export const STATUS_LABEL: Record<TournamentStatus | TeamStatus | Match['status'
   live: 'Live',
   finished: 'Awaiting confirmation',
 }
+
+export const isCricket = (sport: string | null | undefined) => (sport ?? '').trim().toLowerCase() === 'cricket'
+
+/** Defaults the API also applies: 2 for a win, 1 for a tie or no result. */
+export const CRICKET_POINTS = { win: 2, draw: 1, loss: 0 }
+export const DEFAULT_POINTS = { win: 3, draw: 1, loss: 0 }
+export const DEFAULT_OVERS = 20
 
 export const sportLabel = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())

@@ -267,13 +267,18 @@ function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match
     t.format === 'league'
       ? { label: 'Points W · D · L', value: `${t.points_win} · ${t.points_draw} · ${t.points_loss}` }
       : { label: 'Format', value: 'Single elimination' },
+    ...(t.overs_per_innings ? [{ label: 'Overs per innings', value: String(t.overs_per_innings) }] : []),
   ]
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className={cn('flex flex-col gap-6', owner ? 'lg:col-span-7' : 'lg:col-span-12')}>
-        <dl className="grid grid-cols-2 gap-px border-2 border-foreground bg-foreground md:grid-cols-4">
-          {facts.map((f) => (
-            <div key={f.label} className="flex flex-col gap-1 bg-background p-4">
+        <dl className={cn('grid grid-cols-2 gap-px border-2 border-foreground bg-foreground', facts.length > 4 ? 'md:grid-cols-5' : 'md:grid-cols-4')}>
+          {facts.map((f, i) => (
+            <div
+              key={f.label}
+              // An odd last fact fills the row on phones instead of leaving a dark gap.
+              className={cn('flex flex-col gap-1 bg-background p-4', facts.length % 2 && i === facts.length - 1 && 'col-span-2 md:col-span-1')}
+            >
               <dt className="font-mono text-[10px] uppercase tracking-widest opacity-60">{f.label}</dt>
               <dd className="display text-3xl">{f.value}</dd>
             </div>

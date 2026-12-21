@@ -127,6 +127,15 @@ GOAL_GAMES = {"football", "efootball", "fifa"}
 NO_LIVE_SCORING = {"cricket"}
 
 
+CRICKET = "cricket"
+DEFAULT_OVERS = 20
+CRICKET_POINTS = (2, 1, 0)  # win, tie / no result, loss
+
+
+def is_cricket(sport: str | None) -> bool:
+    return (sport or "").strip().lower() == CRICKET
+
+
 def rules_for(sport: str, category: str) -> Optional[SportRules]:
     sport = (sport or "").strip().lower()
     if sport in NO_LIVE_SCORING:
