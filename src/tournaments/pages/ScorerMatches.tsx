@@ -6,6 +6,7 @@ import { RequireUser } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatWhen, useLoad } from '@/app/kit'
 import { Btn, ErrorBar, Page } from '@/app/ui'
 import { ResultForm } from '../ResultForm'
+import { scoreLine } from '../cricket'
 
 export function ScorerMatches() {
   return (
@@ -121,7 +122,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
           <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3">
             <span className="truncate text-right font-bold uppercase">{m.home_team!.name}</span>
             <span className="display bg-foreground px-3 py-1 text-4xl text-primary">
-              {m.home_score}–{m.away_score}
+              {scoreLine(m)}
             </span>
             <span className="truncate font-bold uppercase">{m.away_team!.name}</span>
           </div>

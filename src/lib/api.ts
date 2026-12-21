@@ -379,9 +379,26 @@ export type Match = {
   away_balls: number | null
   batted_first_team_id: number | null
   no_result: boolean
+  /** Set only for cricket matches: the tournament's overs per innings. */
+  overs_per_innings: number | null
+  /** Cricket, once completed: "CSE Strikers won by 23 runs", "Match tied", "No result". */
+  result_text: string | null
 }
 
 export type AssignedMatch = Match & { tournament_name: string }
+
+/** Plain sports send the two scores. Cricket adds wickets, overs ("18.3") and who batted first, or no_result. */
+export type ResultInput = {
+  home_score?: number | null
+  away_score?: number | null
+  winner_team_id?: number | null
+  home_wickets?: number | null
+  away_wickets?: number | null
+  home_overs?: string | null
+  away_overs?: string | null
+  batted_first_team_id?: number | null
+  no_result?: boolean
+}
 
 /* ---------------------------------------------------------------- live scoring */
 
@@ -549,7 +566,7 @@ export const matchesApi = {
   playerSchedule: () => req<AssignedMatch[]>('/matches/player-schedule'),
   update: (id: number, body: { scheduled_at?: string | null; venue?: string | null; scorer_id?: number | null }) =>
     req<Match>(`/matches/${id}`, json('PATCH', body)),
-  result: (id: number, body: { home_score: number; away_score: number; winner_team_id?: number | null }) =>
+  result: (id: number, body: ResultInput) =>
     req<Match>(`/matches/${id}/result`, json('POST', body)),
   // Live scoring. `version` (when given) is sent as If-Match: the server refuses with 409 if the
   // match changed since, e.g. on another scorer's phone.

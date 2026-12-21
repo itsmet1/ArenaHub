@@ -479,27 +479,39 @@ async function signIn(p: Page, email: string) {
   await p.waitForURL(/\/tournaments$/)
 }
 
-test('sprint demo: two phones, a goal reaches the viewer within a second and the bracket advances', async ({ browser }) => {
-  // A fresh 4-team cup, set up through the API like an organizer would.
-  const org = await apiAs('organizer@arenahub.dev')
-  const scorerApi = await apiAs('scorer@arenahub.dev')
+type Api = Awaited<ReturnType<typeof apiAs>>
+
+/** A fresh tournament set up through the API like an organizer would: the captains register, all approved, fixtures out. */
+async function tournamentWithFixtures(org: Api, data: Record<string, unknown>, depts: string[], teamName: (dept: string) => string) {
   const t = await (await org.api.post('/api/v1/tournaments', {
     headers: org.headers,
-    data: { name: 'Demo Day Cup', sport: 'football', format: 'knockout', max_teams: 4, min_squad: 1, max_squad: 5 },
+    data: { max_teams: depts.length, min_squad: 1, max_squad: 5, ...data },
   })).json()
   const setStatus = (status: string) => org.api.patch(`/api/v1/tournaments/${t.id}/status`, { headers: org.headers, data: { status } })
   expect((await setStatus('registration_open')).ok()).toBeTruthy()
-  for (const [i, dept] of ['cs', 'eee', 'mech', 'civil'].entries()) {
+  for (const [i, dept] of depts.entries()) {
     const cap = await apiAs(`${dept}@arenahub.dev`)
     const team = await (await cap.api.post(`/api/v1/tournaments/${t.id}/teams`, {
       headers: cap.headers,
-      data: { name: `Demo ${dept.toUpperCase()}`, players: [{ name: `Striker ${i + 1}`, jersey_number: 9 }, { name: `Keeper ${i + 1}`, jersey_number: 1 }] },
+      data: { name: teamName(dept), players: [{ name: `Striker ${i + 1}`, jersey_number: 9 }, { name: `Keeper ${i + 1}`, jersey_number: 1 }] },
     })).json()
     expect((await org.api.post(`/api/v1/teams/${team.id}/review`, { headers: org.headers, data: { decision: 'approved' } })).ok()).toBeTruthy()
     await cap.api.dispose()
   }
   expect((await setStatus('registration_closed')).ok()).toBeTruthy()
   const fixtures = await (await org.api.post(`/api/v1/tournaments/${t.id}/fixtures`, { headers: org.headers, data: {} })).json()
+  return { t, fixtures }
+}
+
+test('sprint demo: two phones, a goal reaches the viewer within a second and the bracket advances', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const scorerApi = await apiAs('scorer@arenahub.dev')
+  const { t, fixtures } = await tournamentWithFixtures(
+    org,
+    { name: 'Demo Day Cup', sport: 'football', format: 'knockout' },
+    ['cs', 'eee', 'mech', 'civil'],
+    (dept) => `Demo ${dept.toUpperCase()}`,
+  )
   const semi = fixtures.find((m: { round: number; position: number }) => m.round === 1)
   const scorerId = (await (await scorerApi.api.get('/api/v1/auth/me', { headers: scorerApi.headers })).json()).id
   expect((await org.api.patch(`/api/v1/matches/${semi.id}`, { headers: org.headers, data: { scorer_id: scorerId } })).ok()).toBeTruthy()
@@ -545,6 +557,53 @@ test('sprint demo: two phones, a goal reaches the viewer within a second and the
   await viewerCtx.close()
   await org.api.dispose()
   await scorerApi.api.dispose()
+})
+
+test('organizer enters a cricket scorecard and the table ranks by net run rate', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const { t, fixtures } = await tournamentWithFixtures(
+    org,
+    { name: 'Evening T10 League', sport: 'cricket', format: 'league', overs_per_innings: 10 },
+    ['cs', 'eee', 'mech'],
+    (dept) => `${dept.toUpperCase()} XI`,
+  )
+  const first = fixtures[0]
+  const [home, away] = [first.home_team.name, first.away_team.name]
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const p = await ctx.newPage()
+  p.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(p, 'organizer@arenahub.dev')
+  await p.goto(`/tournaments/${t.id}?tab=fixtures`)
+  await p.getByRole('button', { name: 'Manage' }).first().click()
+
+  // The home side bats first and makes 92/4 in 10 overs; the away side is bowled out for 71 in 8.3.
+  await p.getByRole('group', { name: 'Batted first' }).getByRole('button', { name: home }).click()
+  await p.getByLabel(`${home} runs`).fill('92')
+  await p.getByLabel(`${home} wickets`).selectOption('4')
+  await p.getByLabel(`${home} overs`).fill('10')
+  await p.getByLabel(`${away} runs`).fill('71')
+  await p.getByLabel(`${away} wickets`).selectOption('10')
+  await p.getByLabel(`${away} overs`).fill('8.6')
+  // 8.6 isn't a number of overs: the browser holds the form back before anything is sent.
+  expect(await p.getByLabel(`${away} overs`).evaluate((el) => (el as HTMLInputElement).validity.patternMismatch)).toBe(true)
+  await p.getByLabel(`${away} overs`).fill('8.3')
+  await p.getByRole('button', { name: 'Confirm result' }).click()
+  await expect(p.getByText(`${home} won by 21 runs`)).toBeVisible()
+
+  // Bowled out counts all 10 overs: 92/10 - 71/10 = +2.100.
+  await p.goto(`/tournaments/${t.id}?tab=table`)
+  const table = p.getByRole('table')
+  await expect(table.getByRole('row').nth(1)).toContainText(home)
+  await expect(table.getByRole('row').nth(1)).toContainText('+2.100')
+  await expect(table.getByRole('row').nth(1)).toContainText('92/10.0')
+
+  await p.goto(`/matches/${first.id}`)
+  await expect(p.getByTestId('result-text')).toHaveText(`${home} won by 21 runs`)
+  await expect(p.getByTestId('innings-away')).toHaveText('71 (8.3)')
+
+  await ctx.close()
+  await org.api.dispose()
 })
 
 test('no browser console errors during the run', async () => {

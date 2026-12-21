@@ -234,6 +234,22 @@ class MatchOut(ORM):
     away_balls: int | None = None
     batted_first_team_id: int | None = None
     no_result: bool = False
+    overs_per_innings: int | None = None  # set only for cricket matches
+    result_text: str | None = None  # cricket: "CSE Strikers won by 23 runs", "No result", ...
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _cricket(cls, data, handler):
+        out = handler(data)
+        tournament = getattr(data, "tournament", None)  # only when built from a Match row
+        if tournament is not None:
+            from .services.cricket import result_text
+            from .services.sports import DEFAULT_OVERS, is_cricket
+
+            if is_cricket(tournament.sport):
+                out.overs_per_innings = tournament.overs_per_innings or DEFAULT_OVERS
+                out.result_text = result_text(data)
+        return out
 
 
 class MatchWithTournament(MatchOut):
@@ -255,10 +271,24 @@ class MatchUpdate(BaseModel):
 
 
 class ResultIn(BaseModel):
-    home_score: int = Field(ge=0, le=999)
-    away_score: int = Field(ge=0, le=999)
-    # Knockout only: needed when the score is level (e.g. decided on penalties).
+    # Runs in cricket. Left out only for a cricket match with no result.
+    home_score: int | None = Field(default=None, ge=0, le=999)
+    away_score: int | None = Field(default=None, ge=0, le=999)
+    # Knockout only: needed when the score is level (e.g. decided on penalties or a super over).
     winner_team_id: int | None = None
+    # Cricket only (required there unless no_result): wickets lost, overs faced as "18.3", batting order.
+    home_wickets: int | None = Field(default=None, ge=0, le=10)
+    away_wickets: int | None = Field(default=None, ge=0, le=10)
+    home_overs: str | None = Field(default=None, max_length=6)
+    away_overs: str | None = Field(default=None, max_length=6)
+    batted_first_team_id: int | None = None
+    no_result: bool = False  # cricket: abandoned, e.g. rain
+
+    @model_validator(mode="after")
+    def _scores_unless_no_result(self):
+        if not self.no_result and (self.home_score is None or self.away_score is None):
+            raise ValueError("Enter both scores")
+        return self
 
 
 class EventIn(BaseModel):

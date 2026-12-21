@@ -9,6 +9,7 @@ import { ErrorBar, LiveBadge, Page, Tag, usePoll } from '@/app/ui'
 import { Player } from '@/streaming/Player'
 import { Timeline } from '../live/Timeline'
 import { ConfirmResult } from '../live/ConfirmResult'
+import { inningsText, isCricketMatch, oversText, scoreLine } from '../cricket'
 
 /** /matches/:id — anyone can follow a match: live score, clock, timeline and its stream. */
 export function MatchPage() {
@@ -26,7 +27,7 @@ export function MatchPage() {
 
   useEffect(() => {
     if (!m) return
-    const score = m.status === 'scheduled' ? 'vs' : `${m.home_score ?? 0}–${m.away_score ?? 0}`
+    const score = m.status === 'scheduled' ? 'vs' : scoreLine(m)
     document.title = `${m.status === 'live' ? '● ' : ''}${m.home_team?.name ?? 'TBD'} ${score} ${m.away_team?.name ?? 'TBD'} — ArenaHub`
   }, [m])
 
@@ -121,16 +122,24 @@ function Scoreboard({ m }: { m: MatchLive }) {
   const seconds = useMatchClock(m.clock_seconds, m.clock_running)
   const started = m.status !== 'scheduled'
   const done = m.status === 'completed'
+  const cricket = isCricketMatch(m)
   const knockoutDraw = done && m.tournament_format === 'knockout' && m.home_score === m.away_score
   const showClock = m.status === 'live' && m.rules?.uses_clock && seconds !== null && (m.clock_running || seconds > 0)
 
   const team = (side: 'home' | 'away') => {
     const t = side === 'home' ? m.home_team : m.away_team
     const won = done && t != null && m.winner_team_id === t.id
+    const [runs, wickets, balls] = side === 'home' ? [m.home_score, m.home_wickets, m.home_balls] : [m.away_score, m.away_wickets, m.away_balls]
     return (
       <span className={cn('text-xl font-bold uppercase leading-tight md:text-4xl', side === 'home' && 'text-right', done && !won && 'opacity-50')}>
         {t?.name ?? 'TBD'}
-        {won && knockoutDraw ? <span className="block font-mono text-[10px] tracking-widest text-primary">won on penalties</span> : null}
+        {cricket && done && !m.no_result ? (
+          <span className="block font-mono text-sm tracking-widest opacity-80" data-testid={`innings-${side}`}>
+            {inningsText(runs, wickets)}
+            {balls != null ? ` (${oversText(balls)})` : ''}
+          </span>
+        ) : null}
+        {won && knockoutDraw && !cricket ? <span className="block font-mono text-[10px] tracking-widest text-primary">won on penalties</span> : null}
       </span>
     )
   }
@@ -138,7 +147,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
   return (
     <section aria-label="Scoreboard" className="flex flex-col gap-4 bg-foreground p-5 text-background md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {m.status === 'live' ? <LiveBadge live /> : <StatusBadge status={m.status}>{done ? 'Full time' : undefined}</StatusBadge>}
+        {m.status === 'live' ? <LiveBadge live /> : <StatusBadge status={m.status}>{done ? (cricket ? 'Result' : 'Full time') : undefined}</StatusBadge>}
         <span className="flex items-center gap-3 font-mono text-xs uppercase tracking-widest">
           {m.period ? <span>{m.period}</span> : null}
           {showClock ? (
@@ -155,10 +164,15 @@ function Scoreboard({ m }: { m: MatchLive }) {
           aria-live="polite"
           data-testid="match-score"
         >
-          {started ? `${m.home_score ?? 0}–${m.away_score ?? 0}` : 'VS'}
+          {started ? scoreLine(m) : 'VS'}
         </span>
         {team('away')}
       </div>
+      {m.result_text ? (
+        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary" data-testid="result-text">
+          {m.result_text}
+        </p>
+      ) : null}
       {m.status === 'finished' ? (
         <p className="font-mono text-xs uppercase tracking-widest opacity-80">Final whistle · the organizer is confirming the result</p>
       ) : null}

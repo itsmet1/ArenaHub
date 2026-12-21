@@ -187,10 +187,15 @@ def record_result(
             tournament.champion_team_id = winner
             tournament.status = TournamentStatus.completed
     else:
-        db.flush()
-        if all(m.status == MatchStatus.completed for m in tournament.matches):
-            from .standings import compute_standings
+        finish_league_if_done(db, tournament)
 
-            table = compute_standings(tournament).table
-            tournament.champion_team_id = table[0].team_id if table else None
-            tournament.status = TournamentStatus.completed
+
+def finish_league_if_done(db: Session, tournament: Tournament) -> None:
+    """When the last league match is completed, the table's leader becomes the champion."""
+    db.flush()
+    if all(m.status == MatchStatus.completed for m in tournament.matches):
+        from .standings import compute_standings
+
+        table = compute_standings(tournament).table
+        tournament.champion_team_id = table[0].team_id if table else None
+        tournament.status = TournamentStatus.completed

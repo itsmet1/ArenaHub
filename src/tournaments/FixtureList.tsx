@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } from '@/app/kit'
 import { Btn, ErrorBar, Field, inputCls, usePoll } from '@/app/ui'
 import { ResultForm } from './ResultForm'
+import { isCricketMatch, scoreLine } from './cricket'
 import { ConfirmResult } from './live/ConfirmResult'
 
 /** e.g. "GMT+6": the zone kick-offs are entered in (stored with this offset, shown to viewers in theirs). */
@@ -98,7 +99,8 @@ function MatchRow({
   const done = m.status === 'completed'
   const homeWon = done && m.winner_team_id != null && m.winner_team_id === m.home_team?.id
   const awayWon = done && m.winner_team_id != null && m.winner_team_id === m.away_team?.id
-  const penalties = done && knockout && m.home_score === m.away_score
+  const cricket = isCricketMatch(m)
+  const penalties = done && knockout && !cricket && m.home_score === m.away_score
   const ready = Boolean(m.home_team && m.away_team)
   const inPlay = m.status === 'live' || m.status === 'finished'
 
@@ -118,7 +120,7 @@ function MatchRow({
             !done && !inPlay && 'border-2 border-foreground/30 text-2xl opacity-60 hover:opacity-100 md:text-2xl',
           )}
         >
-          {done || inPlay ? `${m.home_score ?? 0}–${m.away_score ?? 0}` : 'VS'}
+          {done || inPlay ? scoreLine(m) : 'VS'}
           {m.status === 'live' ? (
             <span className="absolute -right-1.5 -top-1.5 size-3 animate-blink rounded-full bg-primary" aria-hidden />
           ) : null}
@@ -128,7 +130,8 @@ function MatchRow({
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-foreground/15 px-4 py-2.5 text-sm md:px-6">
-        <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : 'Full time') : undefined}</StatusBadge>
+        <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : cricket ? 'Result' : 'Full time') : undefined}</StatusBadge>
+        {m.result_text ? <span className="font-bold">{m.result_text}</span> : null}
         <span className="flex items-center gap-1.5 opacity-80">
           <CalendarClock className="size-3.5" aria-hidden /> {formatWhen(m.scheduled_at)}
         </span>
@@ -186,7 +189,7 @@ function MatchRow({
                 ) : ready && m.status === 'live' ? (
                   <p className="text-sm opacity-80">Being scored live. Confirm the result here once the scorer finishes.</p>
                 ) : ready ? (
-                  <ResultForm key={`${m.id}-${m.status}-${m.home_score}-${m.away_score}`} match={m} knockout={knockout} onSaved={onChange} />
+                  <ResultForm key={`${m.id}-${m.status}-${m.home_score}-${m.away_score}-${m.home_balls}-${m.away_balls}-${m.no_result}`} match={m} knockout={knockout} onSaved={onChange} />
                 ) : (
                   <p className="font-mono text-xs uppercase tracking-widest opacity-60">Result entry opens once both teams are known.</p>
                 )}

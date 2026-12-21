@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Check, Minus, Plus } from 'lucide-react'
 import { matchesApi, type Match } from '@/lib/api'
 import { ErrorBar, Segmented } from '@/app/ui'
+import { CricketResultForm } from './CricketResultForm'
+import { isCricketMatch } from './cricket'
 
 function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
@@ -37,8 +39,15 @@ function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: n
   )
 }
 
-/** Enter or correct a final score. A drawn knockout match needs a winner (e.g. on penalties). */
-export function ResultForm({ match, knockout, onSaved }: { match: Match; knockout: boolean; onSaved: () => void }) {
+type FormProps = { match: Match; knockout: boolean; onSaved: () => void }
+
+/** Enter or correct a final score; cricket gets its scorecard form. */
+export function ResultForm(props: FormProps) {
+  return isCricketMatch(props.match) ? <CricketResultForm {...props} /> : <ScoreResultForm {...props} />
+}
+
+/** Two scores. A drawn knockout match needs a winner (e.g. on penalties). */
+function ScoreResultForm({ match, knockout, onSaved }: FormProps) {
   const home = match.home_team!
   const away = match.away_team!
   const [homeScore, setHomeScore] = useState(match.home_score ?? 0)

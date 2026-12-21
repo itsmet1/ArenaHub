@@ -3,12 +3,14 @@ import { motion } from 'motion/react'
 import { Trophy } from 'lucide-react'
 import type { Match } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { inningsText, isCricketMatch } from './cricket'
 
 const ROW = 'h-9' // one team row; every match is exactly two rows so columns align
 
 function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
   const team = side === 'home' ? m.home_team : m.away_team
   const score = side === 'home' ? m.home_score : m.away_score
+  const wickets = side === 'home' ? m.home_wickets : m.away_wickets
   const done = m.status === 'completed'
   const inPlay = m.status === 'live' || m.status === 'finished'
   const won = Boolean(team && done && m.winner_team_id === team.id)
@@ -25,7 +27,7 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
       <span className={cn('truncate', !team && 'font-normal opacity-35', lost && 'opacity-50')}>
         {team ? team.name : m.is_bye ? 'Bye' : 'TBD'}
       </span>
-      {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary')}>{score ?? 0}</span> : null}
+      {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary')}>{isCricketMatch(m) ? inningsText(score, wickets) : (score ?? 0)}</span> : null}
     </div>
   )
 }

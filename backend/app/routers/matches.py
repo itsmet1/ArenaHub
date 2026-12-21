@@ -9,10 +9,12 @@ from ..schemas import (
     RosterPlayer,
 )
 from ..security import get_current_user, get_optional_user, require_roles
+from ..services.cricket import record_cricket_result, result_text
 from ..services.fixtures import record_result
 from ..services.match_times import describe_kickoff, same_kickoff
 from ..services import scoring
 from ..services.notifications import notify, notify_team_captains
+from ..services.sports import is_cricket
 from .common import is_owner, require_owner
 
 router = APIRouter(prefix="/matches", tags=["matches"])
@@ -113,10 +115,14 @@ def update_match(
 
 def announce_result(db: Session, m: Match, corrected: bool) -> None:
     verb = "corrected" if corrected else "available"
+    text = result_text(m) if is_cricket(m.tournament.sport) else None
+    if text:
+        summary = f"{m.home_team.name} v {m.away_team.name}: {text}"
+    else:
+        summary = f"{m.home_team.name} {m.home_score}–{m.away_score} {m.away_team.name}"
     notify_team_captains(
         db, [m.home_team, m.away_team], "result_available",
-        f"Result {verb}: {m.home_team.name} {m.home_score}–{m.away_score} {m.away_team.name} "
-        f"({m.tournament.name}).",
+        f"Result {verb}: {summary} ({m.tournament.name}).",
         f"/tournaments/{m.tournament_id}",
     )
 
@@ -136,7 +142,12 @@ def enter_result(
         raise HTTPException(409, "This match is being scored live. Finish it and confirm the result instead.")
     was_completed = m.status == MatchStatus.completed
 
-    record_result(db, m, data.home_score, data.away_score, data.winner_team_id)
+    if is_cricket(m.tournament.sport):
+        record_cricket_result(db, m, data)
+    else:
+        if data.no_result:
+            raise HTTPException(400, "Only cricket matches can end with no result")
+        record_result(db, m, data.home_score, data.away_score, data.winner_team_id)
 
     announce_result(db, m, corrected=was_completed)
     db.commit()

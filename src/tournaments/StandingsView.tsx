@@ -2,14 +2,14 @@ import { motion } from 'motion/react'
 import type { StandingRow, Standings, Tournament } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Empty } from '@/app/kit'
+import { oversText } from './cricket'
 
 /** `wide`: only from tablet width up, so the columns that decide the order stay on a phone screen. */
 type Column = { head: string; title: string; cell: (r: StandingRow) => string | number; wide?: boolean }
 
 const signed = (n: number) => (n > 0 ? `+${n}` : String(n))
-const overs = (balls: number) => `${Math.floor(balls / 6)}.${balls % 6}`
 /** "320/40.0": runs and the overs they count against in net run rate. */
-const runsPerOvers = (runs: number, balls: number) => (balls ? `${runs}/${overs(balls)}` : '—')
+const runsPerOvers = (runs: number, balls: number) => (balls ? `${runs}/${oversText(balls)}` : '—')
 const formatNrr = (nrr: number | null) => (nrr === null ? '—' : `${nrr > 0 ? '+' : nrr < 0 ? '−' : ''}${Math.abs(nrr).toFixed(3)}`)
 
 const GOAL_COLUMNS: Column[] = [
