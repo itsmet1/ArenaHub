@@ -340,6 +340,11 @@ class StandingRow(BaseModel):
     goals_against: int = 0
     goal_difference: int = 0
     points: int = 0
+    # Cricket: goals_for / goals_against hold runs. NRR is rounded to 3 places (None: no overs yet).
+    no_result: int = 0
+    balls_faced: int = 0
+    balls_bowled: int = 0
+    nrr: float | None = None
 
 
 class StatLeader(BaseModel):
@@ -354,6 +359,7 @@ class StandingsOut(BaseModel):
     best_defence: StatLeader | None
     matches_played: int
     matches_total: int
+    cricket: bool = False  # ranked by points, then net run rate
 
 
 class PlayerStat(BaseModel):

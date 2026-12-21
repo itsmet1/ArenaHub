@@ -464,6 +464,12 @@ export type StandingRow = {
   goals_against: number
   goal_difference: number
   points: number
+  /** Cricket: goals_for / goals_against are runs; balls are legal deliveries counted for NRR. */
+  no_result: number
+  balls_faced: number
+  balls_bowled: number
+  /** Net run rate, 3 decimals; null until overs have been entered. */
+  nrr: number | null
 }
 
 export type StatLeader = { team_name: string; value: number }
@@ -480,6 +486,8 @@ export type Standings = {
   best_defence: StatLeader | null
   matches_played: number
   matches_total: number
+  /** Ranked by points, then net run rate. */
+  cricket: boolean
 }
 
 export type Notification = {
