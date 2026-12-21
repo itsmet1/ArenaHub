@@ -61,7 +61,8 @@ accounts that already exist, and can be run on a database you're using. Same pas
 `app/demo_users.py`.
 
 Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
-part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval).
+part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval), **Winter T20**
+(cricket league, 20 overs, two matchdays played with one washed out, so the net run rate table has data).
 
 ### Roles
 
@@ -132,11 +133,34 @@ Viewers can toggle **Low latency / Stable** in the player at any time.
 | POST | `/api/v1/matches/{id}/events/{event_id}/undo` | same: voids the event, the score is recomputed |
 | POST | `/api/v1/matches/{id}/clock` | same: `{action: start|stop|set, seconds?}` (periods are `period` events) |
 | POST | `/api/v1/matches/{id}/finish` | same: `live` → `finished`; notifies the captains and the organizer |
-| POST | `/api/v1/matches/{id}/confirm` | tournament organizer or admin: `finished` → `completed` (bracket, standings, champion, notifications). Optional `{winner_team_id}` for a knockout draw. The confirm form then stops the chosen streams with `POST /channels/{slug}/stop` |
+| POST | `/api/v1/matches/{id}/confirm` | tournament organizer or admin: `finished` → `completed` (bracket, standings, champion, notifications). Optional `{winner_team_id}` for a knockout draw (cricket: the super-over winner), `{no_result: true}` for an abandoned cricket league match. The confirm form then stops the chosen streams with `POST /channels/{slug}/stop` |
 | GET | `/api/v1/tournaments/{id}/stats` | public (drafts private): top scorers and cards from match events |
 
-Events allowed per sport come from `app/services/sports.py`. Cricket has no live scoring and keeps the
-`POST /matches/{id}/result` form, which is refused while a match is live or awaiting confirmation.
+Events allowed per sport come from `app/services/sports.py`. `POST /matches/{id}/result` (the form for a
+result entered afterwards) is refused while a match is live or awaiting confirmation.
+
+### Cricket
+
+Limited overs, one innings per side; `tournaments.overs_per_innings` (1–50, default 20) is set when the
+tournament is created and can only change before any match starts. Points default to win 2, tie or no
+result 1, loss 0. There is no DLS.
+
+- **Live, one event per ball.** The `team_id` of an event is the batting side. Kinds: `run` (`value` 0–6,
+  legal ball), `wide` (1–5 runs, not legal), `no_ball` (1–7, not legal), `bye` (1–4, legal), `wicket` (legal).
+  Periods: `1st innings`, `Innings break`, `2nd innings`. The server refuses a ball for the wrong side, after
+  10 wickets, after the overs run out or once the target is passed. An event's `minute` holds the innings'
+  legal balls after it (18.3 overs = 111 balls).
+- **Scorecard afterwards.** `POST /matches/{id}/result` takes `home_score`/`away_score` (runs),
+  `home_wickets`/`away_wickets`, `home_overs`/`away_overs` (e.g. `"18.3"`), `batted_first_team_id`, and in a
+  knockout tie `winner_team_id` (super over). League only: `{no_result: true}` with no figures.
+- **Match responses** add `home_wickets`, `away_wickets`, `home_balls`, `away_balls`, `batted_first_team_id`,
+  `no_result`, `overs_per_innings`, `result_text` ("Arts XI won by 6 wickets (15 balls left)") and, while
+  live, `live_text` ("Mech XI need 41 from 30 balls").
+- **Standings** are ordered by points, then net run rate, wins and name, and add `no_result`, `balls_faced`,
+  `balls_bowled` and `nrr` per row (`cricket: true` on the response). A side bowled out counts its full
+  quota of overs; no-result matches are left out of NRR.
+- **Stream overlay:** a linked channel's scoreboard adds `home_wickets`, `away_wickets` and `note` (the live
+  or result line); `clock` shows the overs.
 
 ## API: streaming
 
@@ -196,7 +220,7 @@ Run from `backend/` (Windows: `.venv\Scripts\python`):
 | Situation | Command |
 |---|---|
 | New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
-| Pulled code with new migrations (e.g. `0006_live_scoring`, `0007_channel_stop` from Sprint 4; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations (e.g. `0007_channel_stop` from Sprint 4, `0008_cricket`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
 | Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
 | Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
 | Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |

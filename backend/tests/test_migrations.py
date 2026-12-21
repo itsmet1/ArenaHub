@@ -28,7 +28,7 @@ def pg_engine():
     return create_engine(PG_URL)
 
 
-# Demo data: 17 users (incl. Demo Captain and Demo Player), 3 tournaments, 1 streaming channel.
+# Demo data: 17 users (incl. Demo Captain and Demo Player), 4 tournaments, 1 streaming channel.
 def counts(engine):
     with engine.connect() as c:
         return tuple(c.scalar(select(func.count()).select_from(m)) for m in (User, Tournament, Channel))
@@ -44,7 +44,7 @@ def engine(request, tmp_path):
 def test_seed_on_empty_database_is_accepted_at_startup(engine):
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 3, 1)
+    assert counts(engine) == (17, 4, 1)
 
 
 def test_seed_repairs_database_built_without_migrations(engine):
@@ -56,14 +56,14 @@ def test_seed_repairs_database_built_without_migrations(engine):
         check_database_revision(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 3, 1)
+    assert counts(engine) == (17, 4, 1)
 
 
 def test_seed_is_repeatable(engine):
     seed.run(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 3, 1)
+    assert counts(engine) == (17, 4, 1)
 
 
 def test_downgrade_then_upgrade_round_trips(engine):
@@ -194,9 +194,10 @@ def test_cricket_round_trips(engine):
         command.upgrade(cfg, "head")
     engine.dispose()
     with engine.begin() as c:
-        overs = dict(c.execute(text("SELECT id, overs_per_innings FROM tournaments")).all())
-        assert overs[t_id] == 20
-        assert all(v is None for k, v in overs.items() if k != t_id)
+        rows = c.execute(text("SELECT id, sport, overs_per_innings FROM tournaments")).all()
+        assert {r.id: r.overs_per_innings for r in rows}[t_id] == 20
+        # The seeded Winter T20 is cricket too; every other sport stays without a quota.
+        assert all((r.overs_per_innings == 20) == (r.sport.strip().lower() == "cricket") for r in rows)
         match_id, home = c.execute(text(
             "SELECT id, home_team_id FROM matches WHERE home_team_id IS NOT NULL ORDER BY id LIMIT 1")).one()
         c.execute(text("UPDATE matches SET home_wickets = 10, home_balls = 111, batted_first_team_id = :h "

@@ -28,6 +28,8 @@ from .models import (
     TournamentStatus,
     User,
 )
+from .schemas import ResultIn
+from .services.cricket import record_cricket_result
 from .services.fixtures import generate_fixtures, record_result
 from .services.notifications import notify
 from .security import hash_password
@@ -164,6 +166,48 @@ def run(engine: Engine | None = None):
                     status=status, players=squad(5, i * 5)))
         notify(db, organizer.id, "team_registered",
                f"{name} registered for {val.name} and is waiting for approval.", f"/tournaments/{val.id}")
+
+    # 4) Cricket: Winter T20 (league) — two matchdays played, one washed out; NRR decides the table
+    t20 = Tournament(
+        name="Winter T20", sport="cricket", category="sports", format=TournamentFormat.league,
+        status=TournamentStatus.registration_closed, start_date="2027-01-08", end_date="2027-01-30",
+        venue="UIU Cricket Ground", max_teams=6, min_squad=11, max_squad=15, organizer_id=organizer.id,
+        rules="20 overs a side. Win 2 pts, tie or no result 1 pt. Ties in the table: net run rate.",
+        overs_per_innings=20, points_win=2, points_draw=1, points_loss=0,
+    )
+    db.add(t20)
+    db.flush()
+    t20_teams = []
+    for i, (name, slug) in enumerate(DEPARTMENTS[:6]):
+        t = Team(tournament=t20, name=f"{name} XI", captain_id=captains[slug].id,
+                 status=TeamStatus.approved, players=squad(11, i * 4))
+        db.add(t)
+        t20_teams.append(t)
+    db.flush()
+    t20_matches = sorted(generate_fixtures(db, t20, t20_teams, shuffle=False, double=False),
+                         key=lambda m: (m.round, m.position))
+    t20.status = TournamentStatus.in_progress
+    # (home runs, wickets, overs), (away runs, wickets, overs), who batted first; None = washed out
+    cards = [
+        ((168, 6, "20"), (142, 10, "18.4"), "home"),
+        ((151, 8, "20"), (152, 4, "17.3"), "home"),
+        ((133, 10, "19.1"), (134, 7, "19.5"), "home"),
+        ((187, 4, "20"), (160, 9, "20"), "home"),
+        None,
+        ((120, 10, "17.2"), (121, 2, "14"), "home"),
+    ]
+    for i, (m, card) in enumerate(zip(t20_matches, cards)):
+        m.scheduled_at = f"2027-01-{8 + m.round * 2:02d}T{'14' if m.position % 2 else '10'}:00+06:00"
+        if card is None:
+            record_cricket_result(db, m, ResultIn(no_result=True))
+            continue
+        (hr, hw, ho), (ar, aw, ao), first = card
+        record_cricket_result(db, m, ResultIn(
+            home_score=hr, home_wickets=hw, home_overs=ho, away_score=ar, away_wickets=aw, away_overs=ao,
+            batted_first_team_id=m.home_team_id if first == "home" else m.away_team_id,
+        ))
+    for m in t20_matches[len(cards):]:
+        m.scheduled_at = f"2027-01-{8 + m.round * 2:02d}T{'14' if m.position % 2 else '10'}:00+06:00"
 
     # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
     db.add(Channel(

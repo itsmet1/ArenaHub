@@ -164,6 +164,12 @@ sequenceDiagram
 **League (round robin, circle method).** Fix one team and rotate the rest each matchday. With an odd number of teams, one team rests each matchday. For home and away, a second half repeats every fixture with the sides swapped.
 
 **Table order.** Teams are ranked by points, then goal difference, then goals scored, then name.
+Cricket tables are ranked by points, then net run rate, then wins, then name.
+
+**Net run rate (cricket).** NRR = runs scored ÷ overs faced − runs conceded ÷ overs bowled, over all
+completed matches. Overs are counted in balls (18.3 overs = 111 balls = 18.5 overs), so the division is
+exact. A side bowled out counts as having faced its full quota (e.g. 20 overs). No-result matches, and
+results entered without overs, are left out. Code: `backend/app/services/nrr.py`.
 
 ## 6. API summary
 
@@ -187,7 +193,7 @@ All endpoints are under `/api/v1`. Live streaming endpoints are in `backend/READ
 | POST | /teams/{id}/review | owner |
 | GET | /matches/assigned | scorer |
 | PATCH | /matches/{id} | owner |
-| POST | /matches/{id}/result | assigned scorer or owner |
+| POST | /matches/{id}/result | assigned scorer or owner (cricket: runs, wickets, overs, who batted first, no result) |
 | GET | /matches/{id} | anyone (drafts: owner) |
 | POST | /matches/{id}/start, /events, /events/{eid}/undo, /clock, /finish | assigned scorer or owner |
 | POST | /matches/{id}/confirm | owner |

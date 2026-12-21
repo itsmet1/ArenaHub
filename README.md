@@ -1,7 +1,8 @@
 # ArenaHub
 
 A platform for running a campus sports or esports tournament from start to finish: registration, team
-review, fixtures (knockout brackets and leagues), live scoring from a phone, results, standings, stats,
+review, fixtures (knockout brackets and leagues), live scoring from a phone (including cricket ball by ball),
+results, standings (net run rate for cricket), stats,
 notifications, and live video streaming with a scoreboard overlay that follows the live score.
 
 CSE 3422 Software Engineering Laboratory project, United International University.
@@ -72,8 +73,8 @@ checks the migrations, then runs the typecheck, the build and the browser tests 
 
 - Pages update by themselves: the API pushes "something changed" signals over one WebSocket
   (`/api/v1/ws`), and the page refetches what it shows.
-- Live scoring: the assigned scorer opens `/scorer/matches/<id>` on a phone and taps goals, cards or points
-  (events queue up offline and are sent once). Everyone else follows `/matches/<id>` and the stream overlay.
+- Live scoring: the assigned scorer opens `/scorer/matches/<id>` on a phone and taps goals, cards or points,
+  or each cricket ball (events queue up offline and are sent once). Everyone else follows `/matches/<id>` and the stream overlay.
   The organizer confirms the result, which moves the bracket and the table.
 - Video: WebRTC for under 1 s of delay, HLS as the fallback that plays everywhere, recordings for replays.
   MediaMTX asks the API before every publish or play.

@@ -39,7 +39,8 @@ Everyone who signs in. The role decides what they may do.
 | max_teams | integer | no | default 8 | |
 | min_squad, max_squad | integer | no | default 1, 20 | squad size limits |
 | rules | text | yes | | |
-| points_win, points_draw, points_loss | integer | no | default 3, 1, 0 | league table points |
+| points_win, points_draw, points_loss | integer | no | default 3, 1, 0 | league table points (cricket: 2, 1, 0 set by the API) |
+| overs_per_innings | integer | yes | | cricket only (1–50, API default 20); NULL for other sports |
 | organizer_id | integer | no | FK → users.id | owner |
 | champion_team_id | integer | yes | FK → teams.id | set when a knockout final is decided |
 | created_at | timestamptz | no | now | |
@@ -83,7 +84,7 @@ Fixtures for both formats. In knockouts the bracket is a linked list via `next_m
 | round_name | varchar(50) | no | | "Quarter-finals", "Matchday 3", … |
 | position | integer | no | | order within the round |
 | home_team_id, away_team_id | integer | yes | FK → teams.id | NULL = not decided yet (TBD) |
-| home_score, away_score | integer | yes | | NULL until played |
+| home_score, away_score | integer | yes | | NULL until played; runs in cricket |
 | winner_team_id | integer | yes | FK → teams.id | knockout winner (incl. penalties) |
 | status | enum `matchstatus` | no | default `scheduled` | scheduled → live → finished → completed (only completed counts for bracket and standings) |
 | is_bye | boolean | no | default false | team advances without playing |
@@ -97,6 +98,10 @@ Fixtures for both formats. In knockouts the bracket is a linked list via `next_m
 | clock_seconds | integer | no | default 0 | match clock time banked while stopped |
 | clock_started_at | timestamptz | yes | | set while the clock runs (time = clock_seconds + now − clock_started_at) |
 | started_at, finished_at | timestamptz | yes | | when the scorer started / ended the match |
+| home_wickets, away_wickets | integer | yes | | cricket: wickets lost (0–10) |
+| home_balls, away_balls | integer | yes | | cricket: legal balls faced (18.3 overs = 111) |
+| batted_first_team_id | integer | yes | FK → teams.id | cricket: who batted first |
+| no_result | boolean | no | default false | cricket league: abandoned (tie points, left out of NRR) |
 
 ### match_events
 The live timeline of a match. Append-only: undo sets `voided_at`; the score is recomputed from the
@@ -199,6 +204,7 @@ One row per issued refresh token (keeps users signed in; access tokens last 15 m
 | 18 | match_events.team_id | teams | many → 0..1 | team the event counts for | blocked |
 | 19 | match_events.player_id | players | many → 0..1 | player credited | **database sets NULL** (name kept in player_name) |
 | 20 | match_events.created_by_id / voided_by_id | users | many → 0..1 | who recorded / undid it | blocked |
+| 21 | matches.batted_first_team_id | teams | many → 0..1 | cricket: side that batted first | blocked |
 
 "Blocked" = the foreign key has no ON DELETE rule, so the database refuses to delete a parent that is
 still referenced. The application never deletes users (it disables them), which keeps history intact.
@@ -292,7 +298,7 @@ any match has started.
 ## Normalisation
 
 The schema is in third normal form: every non-key column depends only on its table's key. Derived data
-is not stored: the league table (points, goal difference, top teams) is computed from completed `matches` when
+is not stored: the league table (points, goal difference, net run rate, top teams) is computed from completed `matches` when
 requested (`backend/app/services/standings.py`). The one deliberate copy is a **registration** in
 `teams`: it freezes the squad entered into a tournament, so later edits to the reusable team don't change
 past tournaments. For a live-scored match, `matches.home_score`/`away_score` are a cached projection of
@@ -310,3 +316,4 @@ past tournaments. For a live-scored match, `matches.home_score`/`away_score` are
 | 0005_channel_match | channels.match_id (stream linked to a match) |
 | 0006_live_scoring | match_events; matches.version, period, clock, started/finished times; `live` and `finished` match statuses |
 | 0007_channel_stop | channels.stopped_at (stop stream) |
+| 0008_cricket | tournaments.overs_per_innings (20 for existing cricket tournaments); matches wickets, balls, batted_first_team_id, no_result |

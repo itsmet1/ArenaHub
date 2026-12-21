@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1–5 are done (Sprint 5 except cricket rules); Sprint 6 (hardening and release) is next.
+Sprints 1–5 are done, including cricket (live ball by ball and net run rate); Sprint 6 (hardening and release) is next.
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -24,7 +24,8 @@ How to run everything: [`README.md`](../README.md).
 | Role pages: organizer, captain, player, scorer, admin users | ✅ Done |
 | Tests: pytest (SQLite + PostgreSQL), Playwright e2e, GitHub Actions CI | ✅ Done |
 | Live scoring events (goals, cards, timeline), scorer console with offline queue, match page, overlay driven by events, confirm & stop stream, tournament stats | ✅ Done (Sprint 4) |
-| Cricket rules / NRR, group stage, follow tournaments, moderation & audit log | ⏳ Not started |
+| Cricket: overs per innings, scorecard results, net run rate table, live ball-by-ball scoring, overlay | ✅ Done (Sprint 5) |
+| Group stage, follow tournaments, moderation & audit log | ⏳ Not started |
 | Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
 
 ---
@@ -55,7 +56,7 @@ Sport logic is isolated behind a **sport rules module** so new sports are plug-i
 Player tracking, ball tracking, automatic highlights, video analytics, self-hosted video, payments.
 
 ### 1.4 Stretch (only if MVP is done)
-AI helper (read-only Q&A, match recaps, social captions, announcement drafts), email notifications, cricket ball-by-ball, public tournament discovery/search, CSV export.
+AI helper (read-only Q&A, match recaps, social captions, announcement drafts), email notifications, cricket ball-by-ball (done in Sprint 5), public tournament discovery/search, CSV export.
 
 ---
 
@@ -265,7 +266,8 @@ draft → registration_open → registration_closed → in_progress → complete
 ### 5.4 Live scoring (`services/scoring.py` + `sports/*`)
 
 > **As built (Sprint 4).** `services/sports.py` holds one `SportRules` table per sport (football/eFootball,
-> esports maps, basketball 1/2/3, generic points; cricket keeps the plain result form). `services/scoring.py`
+> esports maps, basketball 1/2/3, generic points, cricket one event per ball: run, wide, no-ball, bye, wicket;
+> innings checks are in `services/cricket.py`). `services/scoring.py`
 > locks the match row (`SELECT … FOR UPDATE` on PostgreSQL), checks `If-Match` against `matches.version`,
 > appends the event (`seq` = last + 1, repeat `client_id` = no-op), recomputes the score from non-voided events
 > and bumps `version`. Undo sets `voided_at`. Statuses are `scheduled → live → finished → completed`;
@@ -301,6 +303,12 @@ Points: W=3, D=1, L=0 (configurable). Sort by:
 1. Points → 2. Goal/score difference → 3. Scored → 4. Head-to-head points → 5. Fewest red cards (football) → 6. Drawing of lots (organizer sets manually).
 
 Esports: map wins / round difference instead of goals. Cricket: points then **net run rate**.
+
+> **As built (cricket).** League tables sort by points, goal difference, goals scored, name (no head-to-head
+> or cards yet). Cricket sorts by points, exact NRR, wins, name: `services/nrr.py` counts overs in balls, a side
+> bowled out counts its full quota, no-result matches score `points_draw` and are left out of NRR. Defaults
+> are win 2, tie/no result 1, loss 0. A knockout tie is decided by the super-over winner the organizer picks;
+> no result is only allowed in leagues; there is no DLS.
 
 Stats (as shown on landing): most wins, best attack, best defence, top scorers (from `goal` events with `player_id`), cards.
 
@@ -531,7 +539,7 @@ Each sprint = 2 weeks, ends with a demo.
 - [x] Native streaming: MediaMTX ingest (browser WHIP, OBS RTMP/WHIP/SRT), WebRTC + HLS player, scoreboard overlay, replays (done early)
 - [x] Link channels to matches (overlay shows the fixture and its official result, and the live score from scorer events)
 - [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`). Follow tournaments: not done
-- [ ] Cricket simplified rules + NRR standings
+- [x] Cricket: overs per innings, scorecard results, NRR standings, and (beyond the plan) live ball-by-ball scoring with the overlay
 - [x] Admin console: users and roles. Tournament moderation and audit log: not done
 - [x] Result correction flow
 **Demo**: full Case Study scenario with live stream.

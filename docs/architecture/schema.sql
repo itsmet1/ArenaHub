@@ -1,7 +1,7 @@
 -- ArenaHub database schema (PostgreSQL 17)
 --
 -- Generated, not hand-written: an empty PostgreSQL database was built by running every Alembic
--- migration (backend/alembic/versions, 0001_baseline ... 0007_channel_stop) and then exported with
+-- migration (backend/alembic/versions, 0001_baseline ... 0008_cricket) and then exported with
 --   pg_dump --schema-only --no-owner --no-privileges
 -- so this is exactly the schema the application runs on. To rebuild a database, run the migrations
 -- (cd backend && .venv/bin/alembic upgrade head) rather than this file.
@@ -153,7 +153,13 @@ CREATE TABLE public.matches (
     clock_seconds integer DEFAULT 0 NOT NULL,
     clock_started_at timestamp with time zone,
     started_at timestamp with time zone,
-    finished_at timestamp with time zone
+    finished_at timestamp with time zone,
+    home_wickets integer,
+    away_wickets integer,
+    home_balls integer,
+    away_balls integer,
+    batted_first_team_id integer,
+    no_result boolean DEFAULT false NOT NULL
 );
 
 -- Name: matches_id_seq; Type: SEQUENCE
@@ -310,7 +316,8 @@ CREATE TABLE public.tournaments (
     points_loss integer NOT NULL,
     organizer_id integer NOT NULL,
     champion_team_id integer,
-    created_at timestamp with time zone NOT NULL
+    created_at timestamp with time zone NOT NULL,
+    overs_per_innings integer
 );
 
 -- Name: tournaments_id_seq; Type: SEQUENCE
@@ -554,6 +561,11 @@ ALTER TABLE ONLY public.match_events
 
 ALTER TABLE ONLY public.matches
     ADD CONSTRAINT matches_away_team_id_fkey FOREIGN KEY (away_team_id) REFERENCES public.teams(id);
+
+-- Name: matches matches_batted_first_team_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.matches
+    ADD CONSTRAINT matches_batted_first_team_id_fkey FOREIGN KEY (batted_first_team_id) REFERENCES public.teams(id);
 
 -- Name: matches matches_home_team_id_fkey; Type: FK CONSTRAINT
 

@@ -26,6 +26,7 @@ erDiagram
     TEAMS |o--o{ MATCHES : "home team"
     TEAMS |o--o{ MATCHES : "away team"
     TEAMS |o--o{ MATCHES : "winner"
+    TEAMS |o--o{ MATCHES : "batted first (cricket)"
 
     MATCHES |o--o{ MATCHES : "winner advances to (next_match_id)"
     MATCHES |o--o{ CHANNELS : "is streamed on"
@@ -61,6 +62,7 @@ erDiagram
         int points_win
         int points_draw
         int points_loss
+        int overs_per_innings "cricket only, nullable"
         int organizer_id FK "-> users"
         int champion_team_id FK "-> teams, nullable"
         timestamptz created_at
@@ -93,7 +95,7 @@ erDiagram
         int home_team_id FK "-> teams, NULL = TBD"
         int away_team_id FK "-> teams, NULL = TBD"
         int home_score "nullable"
-        int away_score "nullable"
+        int away_score "nullable; runs in cricket"
         int winner_team_id FK "-> teams, nullable"
         enum status "scheduled | live | finished | completed"
         bool is_bye
@@ -108,12 +110,18 @@ erDiagram
         timestamptz clock_started_at "nullable, set while running"
         timestamptz started_at "nullable"
         timestamptz finished_at "nullable"
+        int home_wickets "cricket, nullable"
+        int away_wickets "cricket, nullable"
+        int home_balls "cricket legal balls, nullable"
+        int away_balls "cricket legal balls, nullable"
+        int batted_first_team_id FK "-> teams, cricket, nullable"
+        bool no_result "cricket league: abandoned"
     }
     MATCH_EVENTS {
         int id PK
         int match_id FK "-> matches, ON DELETE CASCADE"
         int seq "1, 2, 3 ... per match; UK with match_id"
-        varchar(20) kind "goal, own_goal, yellow, red, map_win, point, period"
+        varchar(20) kind "goal, yellow, map_win, point, run, wide, wicket, period ..."
         int team_id FK "-> teams, nullable"
         int player_id FK "-> players, ON DELETE SET NULL"
         varchar(100) player_name "copied from the roster"
@@ -190,6 +198,9 @@ erDiagram
 - **Live scoring.** `match_events` is the match timeline and is append-only: undo sets `voided_at`.
   `matches.home_score`/`away_score` are recomputed from the events that are not voided, and
   `matches.version` goes up with every change so two scorers can't overwrite each other.
+- **Cricket.** Runs go in `home_score`/`away_score`; wickets, legal balls and who batted first sit
+  beside them, and the quota is `tournaments.overs_per_innings`. Net run rate is computed from these
+  when the table is requested, not stored.
 - **Streaming.** A channel belongs to its owner and may show one match (`match_id`); its scoreboard
   then follows that match live. `stopped_at` set = the stream was stopped and may not publish.
 - **Sessions.** Tokens are stored only as hashes. All refresh tokens from one sign-in share a
