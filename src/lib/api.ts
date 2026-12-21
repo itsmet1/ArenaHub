@@ -275,6 +275,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 /* ================================================================ tournaments */
 
 export type TournamentStatus = 'draft' | 'registration_open' | 'registration_closed' | 'in_progress' | 'completed'
+// scheduled → live (being scored) → finished (waiting for the organizer) → completed (confirmed)
+export type MatchStatus = 'scheduled' | 'live' | 'finished' | 'completed'
 export type TeamStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested'
 export type Format = 'knockout' | 'league'
 export type Category = 'sports' | 'esports'
@@ -348,7 +350,7 @@ export type Match = {
   home_score: number | null
   away_score: number | null
   winner_team_id: number | null
-  status: 'scheduled' | 'completed'
+  status: MatchStatus
   is_bye: boolean
   scheduled_at: string | null
   venue: string | null
@@ -477,6 +479,8 @@ export const STATUS_LABEL: Record<TournamentStatus | TeamStatus | Match['status'
   rejected: 'Rejected',
   changes_requested: 'Changes requested',
   scheduled: 'Scheduled',
+  live: 'Live',
+  finished: 'Awaiting confirmation',
 }
 
 export const sportLabel = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())

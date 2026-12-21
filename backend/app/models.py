@@ -4,7 +4,7 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -44,7 +44,15 @@ class TeamStatus(str, enum.Enum):
 
 
 class MatchStatus(str, enum.Enum):
+    """scheduled → live → finished → completed.
+
+    live: the scorer is recording events. finished: the scorer has ended it and the result waits
+    for the organizer. completed: the result is confirmed (bracket, standings and the champion
+    only ever look at completed matches). A result typed in directly goes straight to completed.
+    """
     scheduled = "scheduled"
+    live = "live"
+    finished = "finished"
     completed = "completed"
 
 
@@ -160,11 +168,59 @@ class Match(Base):
     # Knockout only: where the winner goes next
     next_match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id"), nullable=True)
     next_slot: Mapped[str | None] = mapped_column(String(4), nullable=True)  # "home" | "away"
+    # Live scoring. `version` goes up with every change, so two scorers can't overwrite each other.
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    period: Mapped[str | None] = mapped_column(String(20), nullable=True)  # e.g. "1H", "HT", "Map 2"
+    # Match clock: seconds banked while stopped, plus (now - clock_started_at) while it runs.
+    clock_seconds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    clock_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     tournament: Mapped[Tournament] = relationship(back_populates="matches")
     home_team: Mapped[Team | None] = relationship(foreign_keys=[home_team_id])
     away_team: Mapped[Team | None] = relationship(foreign_keys=[away_team_id])
     scorer: Mapped[User | None] = relationship(foreign_keys=[scorer_id])
+    events: Mapped[list["MatchEvent"]] = relationship(
+        back_populates="match", cascade="all, delete-orphan", order_by="MatchEvent.seq"
+    )
+
+
+class MatchEvent(Base):
+    """One thing that happened in a live match: a goal, a card, a map won, a period change.
+
+    Events are never deleted: undo sets `voided_at`, and the score is always recomputed from the
+    events that are not voided. `seq` numbers a match's events 1, 2, 3, ...; `client_id` is set by
+    the scorer's device so an event re-sent after a dropped connection is stored only once.
+    """
+
+    __tablename__ = "match_events"
+    __table_args__ = (
+        UniqueConstraint("match_id", "seq", name="uq_match_events_match_seq"),
+        UniqueConstraint("match_id", "client_id", name="uq_match_events_match_client"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(20))  # checked by the sport's rules, e.g. "goal"
+    team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id"), nullable=True)
+    player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", ondelete="SET NULL"), nullable=True
+    )
+    # Copied from the roster: editing a team replaces its player rows, the name must survive.
+    player_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    value: Mapped[int] = mapped_column(Integer, default=1, server_default="1")  # e.g. 3 points
+    minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    period: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+    match: Mapped[Match] = relationship(back_populates="events")
+    team: Mapped[Team | None] = relationship()
 
 
 class Notification(Base):

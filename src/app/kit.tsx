@@ -113,6 +113,8 @@ const STATUS_STYLE: Record<TournamentStatus | TeamStatus | Match['status'], stri
   rejected: 'border-primary text-primary line-through',
   changes_requested: 'border-accent bg-accent text-accent-foreground',
   scheduled: 'border-foreground/40',
+  live: 'border-primary bg-primary text-primary-foreground',
+  finished: 'border-dashed border-primary text-primary',
 }
 
 export function StatusBadge({

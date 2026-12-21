@@ -161,8 +161,8 @@ def record_result(
     is_knockout = tournament.format == TournamentFormat.knockout
     if is_knockout and match.status == MatchStatus.completed and match.next_match_id:
         nxt = db.get(Match, match.next_match_id)
-        if nxt.status == MatchStatus.completed:
-            raise HTTPException(409, "The next round match is already played; can't change this result")
+        if nxt.status != MatchStatus.scheduled:
+            raise HTTPException(409, "The next round match has already started; can't change this result")
 
     if home_score > away_score:
         winner = match.home_team_id

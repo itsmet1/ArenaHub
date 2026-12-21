@@ -138,3 +138,42 @@ def test_player_role_round_trips(engine):
     with engine.begin() as c:
         c.execute(text("UPDATE users SET role = 'player' WHERE username = 'pl'"))
     check_database_revision(engine)
+
+
+def test_live_scoring_round_trips(engine):
+    """0006 adds match events and the live/finished statuses; downgrading puts started matches back
+    to scheduled (their score only existed as events) and drops the events."""
+    seed.run(engine)
+    with engine.begin() as c:
+        match_id, home = c.execute(text(
+            "SELECT id, home_team_id FROM matches WHERE status = 'scheduled' AND home_team_id IS NOT NULL "
+            "AND away_team_id IS NOT NULL ORDER BY id LIMIT 1")).one()
+        c.execute(text("UPDATE matches SET status = 'live', home_score = 1, away_score = 0, version = 1, "
+                       "period = '1H' WHERE id = :m"), {"m": match_id})
+        c.execute(text("INSERT INTO match_events (match_id, seq, kind, team_id, value, created_at) "
+                       "VALUES (:m, 1, 'goal', :t, 1, CURRENT_TIMESTAMP)"), {"m": match_id, "t": home})
+        # the same device re-sending an event is stored once
+        c.execute(text("UPDATE match_events SET client_id = 'phone-1' WHERE match_id = :m"), {"m": match_id})
+    with pytest.raises(Exception):
+        with engine.begin() as c:
+            c.execute(text("INSERT INTO match_events (match_id, seq, kind, client_id, value, created_at) "
+                           "VALUES (:m, 2, 'goal', 'phone-1', 1, CURRENT_TIMESTAMP)"), {"m": match_id})
+
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0005_channel_match")
+        row = c.execute(text("SELECT status, home_score FROM matches WHERE id = :m"), {"m": match_id}).one()
+        assert (row.status, row.home_score) == ("scheduled", None)
+        if engine.dialect.name == "postgresql":
+            labels = c.scalars(text("SELECT enumlabel FROM pg_enum JOIN pg_type t ON t.oid = enumtypid "
+                                    "WHERE t.typname = 'matchstatus' ORDER BY enumsortorder")).all()
+            assert labels == ["scheduled", "completed"]
+    engine.dispose()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        c.execute(text("UPDATE matches SET status = 'finished' WHERE id = :m"), {"m": match_id})
+    check_database_revision(engine)

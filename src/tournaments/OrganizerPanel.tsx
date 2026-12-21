@@ -58,7 +58,8 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
   }
   const setStatus = (s: TournamentStatus) => run(() => tournamentsApi.setStatus(t.id, s))
   const step = STEPS.findIndex((s) => s.key === t.status)
-  const hasResults = matches.some((m) => m.status === 'completed' && !m.is_bye)
+  // Same rule as the API: once any match has started, the fixtures can't be reset.
+  const hasResults = matches.some((m) => m.status !== 'scheduled' && !m.is_bye)
   const scheduled = matches.filter((m) => !m.is_bye && m.status !== 'completed')
   // Only matches whose two teams are known can be scored; later rounds (TBD vs TBD) don't count yet.
   const unassigned = scheduled.filter((m) => m.home_team && m.away_team && !m.scorer).length

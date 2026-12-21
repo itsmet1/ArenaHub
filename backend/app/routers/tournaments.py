@@ -262,8 +262,9 @@ def reset_fixtures(
 ):
     t = get_tournament_or_404(db, tournament_id)
     require_owner(user, t)
-    if any(m.status == MatchStatus.completed and not m.is_bye for m in t.matches):
-        raise HTTPException(400, "Results have been entered; fixtures can't be reset")
+    # Any match that has started (live, finished or with a result) keeps the fixtures in place.
+    if any(m.status != MatchStatus.scheduled and not m.is_bye for m in t.matches):
+        raise HTTPException(400, "Matches have started or have results; fixtures can't be reset")
     for m in list(t.matches):
         m.next_match_id = None
     # Streams showing these fixtures keep running, just without the link.
