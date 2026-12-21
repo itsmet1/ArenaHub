@@ -296,6 +296,8 @@ def reset_fixtures(
         ch.match_id = None
     db.flush()
     t.matches.clear()
+    for team in t.teams:
+        team.group_label = None  # the next draw deals the groups again
     t.champion_team_id = None
     t.status = TournamentStatus.registration_closed
     db.commit()

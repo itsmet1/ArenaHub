@@ -36,22 +36,35 @@ def knockout_round_name(matches_in_round: int) -> str:
 
 def generate_knockout(db: Session, tournament: Tournament, teams: list[Team]) -> list[Match]:
     size = 2 ** math.ceil(math.log2(len(teams)))
-    num_rounds = int(math.log2(size))
-    order = seeding_order(size)
     # teams[0] is seed 1, teams[1] is seed 2, ...
-    slot_teams = [teams[s - 1] if s <= len(teams) else None for s in order]
+    slots = [teams[s - 1] if s <= len(teams) else None for s in seeding_order(size)]
+    return build_bracket(db, tournament, slots)
 
+
+Entrant = Team | str | None  # a team, a slot filled later ("A1" = Group A winner), or nobody (bye)
+
+
+def build_bracket(db: Session, tournament: Tournament, slots: list[Entrant], first_round: int = 1) -> list[Match]:
+    """Create every round up front; slots are the first round's entrants, two per match."""
+    size = len(slots)
+    num_rounds = int(math.log2(size))
     rounds: list[list[Match]] = []
-    for r in range(1, num_rounds + 1):
-        count = size // (2**r)
+    for r in range(num_rounds):
+        count = size // (2 ** (r + 1))
         name = knockout_round_name(count)
         round_matches = []
         for p in range(count):
-            m = Match(tournament=tournament, round=r, round_name=name, position=p)
-            if r == 1:
-                home, away = slot_teams[2 * p], slot_teams[2 * p + 1]
-                m.home_team_id = home.id if home else None
-                m.away_team_id = away.id if away else None
+            m = Match(tournament=tournament, round=first_round + r, round_name=name, position=p)
+            if r == 0:
+                home, away = slots[2 * p], slots[2 * p + 1]
+                if isinstance(home, Team):
+                    m.home_team_id = home.id
+                else:
+                    m.home_from = home
+                if isinstance(away, Team):
+                    m.away_team_id = away.id
+                else:
+                    m.away_from = away
             db.add(m)
             round_matches.append(m)
         rounds.append(round_matches)
@@ -63,13 +76,22 @@ def generate_knockout(db: Session, tournament: Tournament, teams: list[Team]) ->
             m.next_match_id = rounds[r + 1][p // 2].id
             m.next_slot = "home" if p % 2 == 0 else "away"
 
-    # Byes: the lone team wins automatically and moves on
-    for m in rounds[0]:
-        if m.home_team_id is None or m.away_team_id is None:
+    # Byes: the lone entrant goes straight through. A known team moves on now; a slot still to be
+    # filled ("A1") is carried into the next match, and moves on when the groups finish.
+    for p, m in enumerate(rounds[0]):
+        if slots[2 * p] is None or slots[2 * p + 1] is None:
             m.is_bye = True
             m.status = MatchStatus.completed
             m.winner_team_id = m.home_team_id or m.away_team_id
-            _move_winner_forward(db, m)
+            if m.winner_team_id:
+                _move_winner_forward(db, m)
+            elif m.next_match_id is not None:
+                code = m.home_from or m.away_from
+                nxt = rounds[1][p // 2]
+                if m.next_slot == "home":
+                    nxt.home_from = code
+                else:
+                    nxt.away_from = code
 
     return [m for rnd in rounds for m in rnd]
 
@@ -142,8 +164,9 @@ def generate_fixtures(
     if tournament.format == TournamentFormat.knockout:
         return generate_knockout(db, tournament, teams)
     if tournament.format == TournamentFormat.groups:
-        # The group draw and the knockout bracket come in the next step.
-        raise HTTPException(400, "Group stage fixtures aren't available yet")
+        from .groups import generate_groups
+
+        return generate_groups(db, tournament, teams, double)
     return generate_league(db, tournament, teams, double)
 
 
