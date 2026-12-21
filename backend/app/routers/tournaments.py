@@ -19,6 +19,7 @@ from ..schemas import (
     GenerateFixturesIn,
     MatchOut,
     StandingsOut,
+    StatsOut,
     StatusUpdate,
     TeamIn,
     TeamRegistration,
@@ -31,6 +32,7 @@ from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
 from ..services.notifications import approved_teams, notify, notify_team_captains
 from ..services.standings import compute_standings
+from ..services.stats import compute_stats
 from ..services.team_members import build_players
 from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
 
@@ -288,6 +290,19 @@ def list_matches(
     if t.status == TournamentStatus.draft and not is_owner(user, t):
         raise HTTPException(404, "Tournament not found")
     return sorted(t.matches, key=lambda m: (m.round, m.position))
+
+
+@router.get("/{tournament_id}/stats", response_model=StatsOut)
+def stats(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+):
+    """Top scorers and cards, from the events scorers record live."""
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    return compute_stats(db, t)
 
 
 @router.get("/{tournament_id}/standings", response_model=StandingsOut)

@@ -454,6 +454,82 @@ test('organizer confirms a finished match and stops its stream in the same step'
   await organizer.api.dispose()
 })
 
+async function signIn(p: Page, email: string) {
+  await p.goto('/login')
+  await p.getByLabel('Email').fill(email)
+  await p.getByLabel('Password', { exact: true }).fill('arena123')
+  await p.getByRole('button', { name: /^sign in$/i }).click()
+  await p.waitForURL(/\/tournaments$/)
+}
+
+test('sprint demo: two phones, a goal reaches the viewer within a second and the bracket advances', async ({ browser }) => {
+  // A fresh 4-team cup, set up through the API like an organizer would.
+  const org = await apiAs('organizer@arenahub.dev')
+  const scorerApi = await apiAs('scorer@arenahub.dev')
+  const t = await (await org.api.post('/api/v1/tournaments', {
+    headers: org.headers,
+    data: { name: 'Demo Day Cup', sport: 'football', format: 'knockout', max_teams: 4, min_squad: 1, max_squad: 5 },
+  })).json()
+  const setStatus = (status: string) => org.api.patch(`/api/v1/tournaments/${t.id}/status`, { headers: org.headers, data: { status } })
+  expect((await setStatus('registration_open')).ok()).toBeTruthy()
+  for (const [i, dept] of ['cs', 'eee', 'mech', 'civil'].entries()) {
+    const cap = await apiAs(`${dept}@arenahub.dev`)
+    const team = await (await cap.api.post(`/api/v1/tournaments/${t.id}/teams`, {
+      headers: cap.headers,
+      data: { name: `Demo ${dept.toUpperCase()}`, players: [{ name: `Striker ${i + 1}`, jersey_number: 9 }, { name: `Keeper ${i + 1}`, jersey_number: 1 }] },
+    })).json()
+    expect((await org.api.post(`/api/v1/teams/${team.id}/review`, { headers: org.headers, data: { decision: 'approved' } })).ok()).toBeTruthy()
+    await cap.api.dispose()
+  }
+  expect((await setStatus('registration_closed')).ok()).toBeTruthy()
+  const fixtures = await (await org.api.post(`/api/v1/tournaments/${t.id}/fixtures`, { headers: org.headers, data: {} })).json()
+  const semi = fixtures.find((m: { round: number; position: number }) => m.round === 1)
+  const scorerId = (await (await scorerApi.api.get('/api/v1/auth/me', { headers: scorerApi.headers })).json()).id
+  expect((await org.api.patch(`/api/v1/matches/${semi.id}`, { headers: org.headers, data: { scorer_id: scorerId } })).ok()).toBeTruthy()
+
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+  const scorerCtx = await browser.newContext(phone)
+  const viewerCtx = await browser.newContext(phone)
+  const scorer = await scorerCtx.newPage()
+  const viewer = await viewerCtx.newPage()
+  for (const p of [scorer, viewer]) p.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(scorer, 'scorer@arenahub.dev')
+  await scorer.goto(`/scorer/matches/${semi.id}`)
+  await viewer.goto(`/matches/${semi.id}`) // signed out
+  await expect(viewer.getByTestId('match-score')).toHaveText('VS')
+
+  await scorer.getByRole('button', { name: 'Start match' }).click()
+  await expect(viewer.getByTestId('match-score')).toHaveText('0–0')
+  await scorer.getByRole('button', { name: /^Goal for / }).first().click()
+  const tapped = Date.now()
+  await scorer.getByRole('dialog').getByRole('button', { name: /Striker/ }).click()
+  await expect(viewer.getByTestId('match-score')).toHaveText('1–0', { timeout: 3000 })
+  const delay = Date.now() - tapped
+  test.info().annotations.push({ type: 'goal → viewer', description: `${delay} ms` })
+  console.log(`goal on the scorer's phone reached the viewer's phone in ${delay} ms`)
+  expect(delay).toBeLessThan(1500) // < 1 s locally; a little slack for slow CI machines
+  await expect(viewer.getByRole('region', { name: 'Timeline' })).toContainText(`Goal · ${semi.home_team.name} · Striker 1`)
+
+  await scorer.getByRole('button', { name: 'Finish match' }).click()
+  await scorer.getByRole('button', { name: 'Yes, finish' }).click()
+  await expect(viewer.getByText('the organizer is confirming the result', { exact: false })).toBeVisible()
+  expect((await org.api.post(`/api/v1/matches/${semi.id}/confirm`, { headers: org.headers, data: {} })).ok()).toBeTruthy()
+  await expect(viewer.getByText('Full time')).toBeVisible()
+
+  // The winner has moved into the final, and the goal counts in the stats.
+  await viewer.goto(`/tournaments/${t.id}?tab=bracket`)
+  await expect(viewer.getByRole('link', { name: `Match page: ${semi.home_team.name} vs TBD` })).toBeVisible()
+  await viewer.goto(`/tournaments/${t.id}?tab=stats`)
+  const scorers = viewer.getByRole('region', { name: 'Top scorers' })
+  await expect(scorers).toContainText('Striker 1')
+  await expect(scorers).toContainText(semi.home_team.name)
+
+  await scorerCtx.close()
+  await viewerCtx.close()
+  await org.api.dispose()
+  await scorerApi.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

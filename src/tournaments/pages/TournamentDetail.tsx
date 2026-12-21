@@ -15,15 +15,16 @@ import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { GateMessage } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatDate, outlineCls, useLoad } from '@/app/kit'
-import { ErrorBar, Page } from '@/app/ui'
+import { ErrorBar, Page, usePoll } from '@/app/ui'
 import { BracketView } from '../BracketView'
 import { FixtureList } from '../FixtureList'
 import { OrganizerPanel } from '../OrganizerPanel'
 import { StandingsView } from '../StandingsView'
+import { StatsView } from '../StatsView'
 import { TeamCard } from '../TeamCard'
 import { sportImage } from '../TournamentCard'
 
-type Tab = 'overview' | 'teams' | 'fixtures' | 'bracket' | 'table'
+type Tab = 'overview' | 'teams' | 'fixtures' | 'bracket' | 'table' | 'stats'
 type Bundle = { t: Tournament; teams: Team[]; matches: Match[] }
 
 export function TournamentDetail() {
@@ -97,6 +98,7 @@ function Detail({
     { key: 'teams', label: `Teams · ${owner ? teams.length : t.approved_teams}` },
     { key: 'fixtures', label: 'Fixtures' },
     knockout ? { key: 'bracket', label: 'Bracket' } : { key: 'table', label: 'Table' },
+    { key: 'stats', label: 'Stats' },
   ]
   const tab: Tab = tabs.some((x) => x.key === requested) ? (requested as Tab) : 'overview'
 
@@ -250,6 +252,7 @@ function Detail({
             )
           ) : null}
           {tab === 'table' ? <TableTab t={t} matches={matches} /> : null}
+          {tab === 'stats' ? <StatsTab t={t} /> : null}
         </div>
       </Container>
     </Page>
@@ -298,4 +301,12 @@ function TableTab({ t, matches }: { t: Tournament; matches: Match[] }) {
   if (error) return <ErrorBar>{error.message}</ErrorBar>
   if (!data) return <Loading />
   return <StandingsView data={data} tournament={t} />
+}
+
+function StatsTab({ t }: { t: Tournament }) {
+  // Every goal or card in this tournament's matches signals tournament:<id>.
+  const { data, error } = usePoll(() => tournamentsApi.stats(t.id), 30_000, [t.id], [`tournament:${t.id}`])
+  if (error) return <ErrorBar>{error.message}</ErrorBar>
+  if (!data) return <Loading />
+  return <StatsView data={data} tournament={t} />
 }

@@ -458,6 +458,11 @@ export type StandingRow = {
 
 export type StatLeader = { team_name: string; value: number }
 
+export type PlayerStat = { player_name: string; team_id: number; team_name: string; value: number; matches: number }
+export type TeamCards = { team_id: number; team_name: string; yellow: number; red: number }
+/** Top scorers and cards from live-scoring events. score_unit null: no live scoring for the sport. */
+export type TournamentStats = { score_unit: string | null; top_scorers: PlayerStat[]; cards: TeamCards[]; matches_with_events: number }
+
 export type Standings = {
   table: StandingRow[]
   most_wins: StatLeader | null
@@ -500,6 +505,7 @@ export const tournamentsApi = {
   teams: (id: number | string) => req<Team[]>(`/tournaments/${id}/teams`),
   matches: (id: number | string) => req<Match[]>(`/tournaments/${id}/matches`),
   standings: (id: number | string) => req<Standings>(`/tournaments/${id}/standings`),
+  stats: (id: number | string) => req<TournamentStats>(`/tournaments/${id}/stats`),
   generateFixtures: (id: number, opts: { shuffle: boolean; double_round_robin: boolean }) =>
     req<Match[]>(`/tournaments/${id}/fixtures`, json('POST', opts)),
   resetFixtures: (id: number) => req<void>(`/tournaments/${id}/fixtures`, json('DELETE')),

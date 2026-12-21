@@ -331,6 +331,28 @@ class StandingsOut(BaseModel):
     matches_total: int
 
 
+class PlayerStat(BaseModel):
+    player_name: str
+    team_id: int
+    team_name: str
+    value: int  # goals, maps or points, per the sport's score_unit
+    matches: int
+
+
+class TeamCards(BaseModel):
+    team_id: int
+    team_name: str
+    yellow: int = 0
+    red: int = 0
+
+
+class StatsOut(BaseModel):
+    score_unit: str | None  # None: no live scoring for this sport, so no stats
+    top_scorers: list[PlayerStat]
+    cards: list[TeamCards]
+    matches_with_events: int
+
+
 # ---------- Notifications ----------
 class NotificationOut(ORM):
     id: int
