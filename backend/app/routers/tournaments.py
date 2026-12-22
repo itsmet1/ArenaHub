@@ -36,6 +36,7 @@ from ..services.audit import audit, changed
 from ..services.audit_query import MAX_PAGE, audit_page
 from ..services.fixtures import generate_fixtures
 from ..services.groups import is_groups, settings_problem
+from ..services.moderation import can_view, is_hidden
 from ..services.notifications import approved_teams, notify, notify_audience
 from ..services.standings import compute_standings
 from ..services.sports import is_cricket
@@ -75,8 +76,8 @@ def list_tournaments(
     if mine and user:
         query = query.where(Tournament.organizer_id == user.id)
     tournaments = db.scalars(query).all()
-    # Drafts are only visible to their organizer (and admins)
-    visible = [t for t in tournaments if t.status != TournamentStatus.draft or is_owner(user, t)]
+    # Drafts and hidden tournaments are only visible to their organizer (and admins)
+    visible = [t for t in tournaments if can_view(user, t)]
     return tournament_outs(db, user, visible)
 
 
@@ -102,7 +103,7 @@ def get_tournament(
     user: User | None = Depends(get_optional_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    if t.status == TournamentStatus.draft and not is_owner(user, t):
+    if not can_view(user, t):
         raise HTTPException(404, "Tournament not found")
     return tournament_out(db, user, t)
 
@@ -175,10 +176,12 @@ def change_status(
 # ---------- Following ----------
 def get_followable(db: Session, user: User, tournament_id: int) -> Tournament:
     t = get_tournament_or_404(db, tournament_id)
+    if not can_view(user, t):
+        raise HTTPException(404, "Tournament not found")
     if t.status == TournamentStatus.draft:
-        if not is_owner(user, t):
-            raise HTTPException(404, "Tournament not found")
         raise HTTPException(400, "Open the tournament before following it")
+    if is_hidden(t):
+        raise HTTPException(400, "A hidden tournament can't be followed")
     return t
 
 
@@ -207,7 +210,7 @@ def unfollow(
 ):
     """Stop following. Works however the tournament has moved on, and when not following."""
     t = get_tournament_or_404(db, tournament_id)
-    if t.status == TournamentStatus.draft and not is_owner(user, t):
+    if not can_view(user, t):
         raise HTTPException(404, "Tournament not found")
     row = db.get(TournamentFollow, (user.id, t.id))
     if row is not None:
@@ -241,6 +244,8 @@ def list_teams(
     user: User | None = Depends(get_optional_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
+    if not can_view(user, t):
+        raise HTTPException(404, "Tournament not found")
     if is_owner(user, t):
         return sorted(t.teams, key=lambda team: team.created_at)
     # Everyone else sees approved teams, plus their own team if they're its captain
@@ -264,6 +269,8 @@ def register_team(
     user: User = Depends(require_roles(Role.captain)),
 ):
     t = get_tournament_or_404(db, tournament_id)
+    if not can_view(user, t):
+        raise HTTPException(404, "Tournament not found")
     if t.status != TournamentStatus.registration_open:
         raise HTTPException(400, "Registration is not open for this tournament")
     active = [team for team in t.teams if team.status != TeamStatus.rejected]
@@ -384,7 +391,7 @@ def list_matches(
     user: User | None = Depends(get_optional_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    if t.status == TournamentStatus.draft and not is_owner(user, t):
+    if not can_view(user, t):
         raise HTTPException(404, "Tournament not found")
     return sorted(t.matches, key=lambda m: (m.round, m.position))
 
@@ -397,7 +404,7 @@ def stats(
 ):
     """Top scorers and cards, from the events scorers record live."""
     t = get_tournament_or_404(db, tournament_id)
-    if t.status == TournamentStatus.draft and not is_owner(user, t):
+    if not can_view(user, t):
         raise HTTPException(404, "Tournament not found")
     return compute_stats(db, t)
 
@@ -409,7 +416,7 @@ def standings(
     user: User | None = Depends(get_optional_user),
 ):
     t = get_tournament_or_404(db, tournament_id)
-    if t.status == TournamentStatus.draft and not is_owner(user, t):
+    if not can_view(user, t):
         raise HTTPException(404, "Tournament not found")
     if t.format == TournamentFormat.knockout:
         raise HTTPException(400, "A knockout has no table; see the bracket")

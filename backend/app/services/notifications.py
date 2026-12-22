@@ -23,7 +23,9 @@ def notify_team_captains(
     """Tell each team's captain once; returns who was told (plus `skip`)."""
     seen: set[int] = set(skip)
     for team in teams:
-        if team is not None and team.captain_id not in seen:
+        if team is None or (team.tournament is not None and team.tournament.hidden_at is not None):
+            continue  # a hidden tournament sends nobody its news
+        if team.captain_id not in seen:
             seen.add(team.captain_id)
             notify(db, team.captain_id, type_, message, link)
     return seen
@@ -43,6 +45,8 @@ def notify_followers(
 ) -> set[int]:
     """Tell everyone following the tournament, except those in `skip`; returns everyone told."""
     seen: set[int] = set(skip)
+    if tournament.hidden_at is not None:
+        return seen
     for user_id in follower_ids(db, tournament):
         if user_id not in seen:
             seen.add(user_id)

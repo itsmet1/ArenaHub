@@ -38,7 +38,8 @@ def may_score(user: Optional[User], m: Match) -> bool:
         return False
     if user.role == Role.admin or user.id == m.tournament.organizer_id:
         return True
-    return user.role == Role.scorer and m.scorer_id == user.id
+    # A hidden tournament's scorers lose access until an admin unhides it.
+    return user.role == Role.scorer and m.scorer_id == user.id and m.tournament.hidden_at is None
 
 
 def require_scorer(user: User, m: Match) -> None:

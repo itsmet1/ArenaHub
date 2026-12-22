@@ -167,6 +167,10 @@ class TournamentOut(ORM):
     pending_teams: int = 0
     followers: int = 0  # how many users follow it (never who)
     following: bool = False  # whether the signed-in user follows it
+    # Moderation (only its organizer and admins can see a hidden tournament at all)
+    hidden_at: datetime | None = None
+    hidden_reason: str | None = None
+    hidden_by: UserBrief | None = None
     created_at: datetime
 
 
@@ -637,3 +641,15 @@ class AuditOut(ORM):
     before: dict | None
     after: dict | None
     created_at: datetime
+
+
+class HideIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if len(v) < 5:
+            raise ValueError("Give a reason of at least 5 characters")
+        return v

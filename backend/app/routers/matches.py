@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Match, MatchStatus, Player, Role, Team, TournamentStatus, User
+from ..models import Match, MatchStatus, Player, Role, Team, User
 from ..schemas import (
     ClockIn, ConfirmIn, EventIn, EventOut, MatchLive, MatchOut, MatchUpdate, MatchWithTournament, ResultIn,
     RosterPlayer,
@@ -13,6 +13,7 @@ from ..services.audit import audit, changed, result_of, score_text, teams_of
 from ..services.cricket import record_cricket_result, result_text
 from ..services.fixtures import record_result
 from ..services.match_times import describe_kickoff, same_kickoff
+from ..services.moderation import can_view, is_public
 from ..services import scoring
 from ..services.notifications import (
     announce_champion, current_champion, notify, notify_audience, notify_team_captains,
@@ -67,6 +68,7 @@ def player_schedule(
             tournament_name=match.tournament.name,
         )
         for match in matches
+        if is_public(match.tournament)
     ]
 
 
@@ -81,6 +83,7 @@ def assigned_matches(
     return [
         MatchWithTournament(**MatchOut.model_validate(m).model_dump(), tournament_name=m.tournament.name)
         for m in matches
+        if m.tournament.hidden_at is None  # hidden: back when an admin unhides it
     ]
 
 
@@ -101,7 +104,7 @@ def update_match(
         scorer = db.get(User, changes["scorer_id"])
         if scorer is None or scorer.role != Role.scorer:
             raise HTTPException(400, "That user is not a scorer")
-        if scorer.id != m.scorer_id:
+        if scorer.id != m.scorer_id and m.tournament.hidden_at is None:
             notify(db, scorer.id, "scorer_assigned",
                    f"You're assigned to score {label(m)} ({m.tournament.name}).", "/scorer")
 
@@ -147,7 +150,7 @@ def enter_result(
 ):
     """Only the assigned scorer (or the tournament's organizer) can enter a result."""
     m = get_match_or_404(db, match_id)
-    if not (is_owner(user, m.tournament) or (user.role == Role.scorer and m.scorer_id == user.id)):
+    if not scoring.may_score(user, m):
         raise HTTPException(403, "You're not assigned to this match")
     if m.status in (MatchStatus.live, MatchStatus.finished):
         raise HTTPException(409, "This match is being scored live. Finish it and confirm the result instead.")
@@ -218,7 +221,7 @@ def read_match(match_id: int, response: Response, db: Session = Depends(get_db),
                user: User | None = Depends(get_optional_user)):
     """Public: the score, clock and timeline (voided events are included, marked `voided`)."""
     m = get_match_or_404(db, match_id)
-    if m.tournament.status == TournamentStatus.draft and not is_owner(user, m.tournament):
+    if not can_view(user, m.tournament):
         raise HTTPException(404, "Match not found")
     return live_view(m, user, response)
 

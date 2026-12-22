@@ -9,6 +9,7 @@ from ..config import Settings, get_settings
 from ..database import get_db
 from ..services import cricket, scoring
 from ..services.audit import audit
+from ..services.moderation import can_view
 from ..services.sports import is_cricket
 from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import (
@@ -80,7 +81,14 @@ def match_link(m: Match) -> MatchLink:
     )
 
 
-def scoreboard_for(ch: Channel) -> Scoreboard:
+def shown_match(ch: Channel, user: Optional[User]) -> Optional[Match]:
+    """The linked fixture, unless its tournament is hidden from this user: the stream keeps
+    playing, just without the fixture (the overlay falls back to what the studio typed)."""
+    m = ch.match
+    return m if m is not None and can_view(user, m.tournament) else None
+
+
+def scoreboard_for(ch: Channel, m: Optional[Match] = None) -> Scoreboard:
     """The overlay. A linked fixture supplies the team names. While its scorer is scoring it live
     (or the result waits for confirmation), the live score, period and clock replace the ones typed
     in the studio; once the result is confirmed, the official score does."""
@@ -92,7 +100,6 @@ def scoreboard_for(ch: Channel) -> Scoreboard:
         away_score=ch.away_score,
         clock=ch.clock_label,
     )
-    m = ch.match
     if m is not None:
         board.home_team = m.home_team.name if m.home_team else "TBD"
         board.away_team = m.away_team.name if m.away_team else "TBD"
@@ -127,7 +134,7 @@ def may_link(user: User, m: Match) -> bool:
     return (
         user.role == Role.admin
         or user.id == m.tournament.organizer_id
-        or (user.role == Role.scorer and m.scorer_id == user.id)
+        or (user.role == Role.scorer and m.scorer_id == user.id and m.tournament.hidden_at is None)
     )
 
 
@@ -156,8 +163,8 @@ def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None
         record=ch.record,
         created_at=ch.created_at,
         last_live_at=ch.last_live_at,
-        scoreboard=scoreboard_for(ch),
-        match=match_link(ch.match) if ch.match else None,
+        scoreboard=scoreboard_for(ch, shown_match(ch, user)),
+        match=match_link(m) if (m := shown_match(ch, user)) else None,
         playback=PlaybackUrls(
             whep=f"{s.public_webrtc_url}/{ch.media_path}/whep",
             hls=f"{s.public_hls_url}/{ch.media_path}/index.m3u8",

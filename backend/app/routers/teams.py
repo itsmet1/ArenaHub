@@ -7,6 +7,7 @@ from ..models import Notification, Player, Role, Team, TeamStatus, TournamentSta
 from ..schemas import TeamIn, TeamOut, TeamReview
 from ..security import get_current_user, get_optional_user, require_roles
 from ..services.audit import audit
+from ..services.moderation import can_view
 from ..services.notifications import notify
 from ..services.team_members import build_players
 from .common import is_owner, require_owner
@@ -166,8 +167,9 @@ def get_team(
     user: User | None = Depends(get_optional_user),
 ):
     team = get_team_or_404(db, team_id)
+    # Captains and members always see their own team; others only if its tournament is visible.
     can_see = (
-        team.status == TeamStatus.approved
+        (team.status == TeamStatus.approved and (team.tournament is None or can_view(user, team.tournament)))
         or is_owner(user, team.tournament)
         or (user and user.id == team.captain_id)
         or (
@@ -265,7 +267,8 @@ def review_team(
     message = template.format(team=team.name, tournament=t.name)
     if data.note:
         message += f" Note: {data.note}"
-    notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
+    if t.hidden_at is None:  # a hidden tournament sends nobody its news
+        notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
     db.commit()
     return team
 
