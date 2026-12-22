@@ -89,6 +89,9 @@ function Detail({
   const { user } = useAuth()
   const owner = can.ownTournament(user, t)
   const knockout = t.format === 'knockout'
+  const grouped = t.format === 'groups'
+  // The bracket shows the knockout only; group matches live on the Groups tab and in the fixtures.
+  const bracketMatches = useMemo(() => matches.filter((m) => !m.group_label), [matches])
   const teamsById = useMemo(() => new Map(teams.map((x) => [x.id, x])), [teams])
   const champion = t.champion_team_id ? (teamsById.get(t.champion_team_id)?.name ?? null) : null
   const myTeam = user ? teams.find((x) => x.captain.id === user.id && x.status !== 'rejected') : undefined
@@ -98,7 +101,9 @@ function Detail({
     { key: 'overview', label: 'Overview' },
     { key: 'teams', label: `Teams · ${owner ? teams.length : t.approved_teams}` },
     { key: 'fixtures', label: 'Fixtures' },
-    knockout ? { key: 'bracket', label: 'Bracket' } : { key: 'table', label: 'Table' },
+    ...(grouped
+      ? [{ key: 'table' as Tab, label: 'Groups' }, { key: 'bracket' as Tab, label: 'Bracket' }]
+      : [knockout ? { key: 'bracket' as Tab, label: 'Bracket' } : { key: 'table' as Tab, label: 'Table' }]),
     { key: 'stats', label: 'Stats' },
   ]
   const tab: Tab = tabs.some((x) => x.key === requested) ? (requested as Tab) : 'overview'
@@ -246,8 +251,8 @@ function Detail({
           ) : null}
           {tab === 'fixtures' ? <FixtureList matches={matches} manage={owner} onChange={reload} /> : null}
           {tab === 'bracket' ? (
-            matches.length ? (
-              <BracketView matches={matches} champion={champion} />
+            bracketMatches.length ? (
+              <BracketView matches={bracketMatches} champion={champion} />
             ) : (
               <Empty title="No bracket yet">It appears once the organizer generates fixtures.</Empty>
             )

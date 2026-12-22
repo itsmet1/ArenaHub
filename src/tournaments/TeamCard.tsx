@@ -37,7 +37,7 @@ export function TeamCard({ team, canReview, onChange }: { team: Team; canReview:
         <span className="flex flex-col gap-1">
           <span className="display text-3xl md:text-4xl">{team.name}</span>
           <span className="font-mono text-[10px] uppercase tracking-widest opacity-60">
-            Captain {team.captain.name} · {team.players.length} players
+            {team.group_label ? `Group ${team.group_label} · ` : ''}Captain {team.captain.name} · {team.players.length} players
           </span>
         </span>
         <span className="flex items-center gap-3">

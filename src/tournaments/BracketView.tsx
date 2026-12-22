@@ -4,6 +4,7 @@ import { Trophy } from 'lucide-react'
 import type { Match } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { inningsText, isCricketMatch } from './cricket'
+import { sideName, slotName } from './groups'
 
 const ROW = 'h-9' // one team row; every match is exactly two rows so columns align
 
@@ -11,6 +12,7 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
   const team = side === 'home' ? m.home_team : m.away_team
   const score = side === 'home' ? m.home_score : m.away_score
   const wickets = side === 'home' ? m.home_wickets : m.away_wickets
+  const from = side === 'home' ? m.home_from : m.away_from
   const done = m.status === 'completed'
   const inPlay = m.status === 'live' || m.status === 'finished'
   const won = Boolean(team && done && m.winner_team_id === team.id)
@@ -25,7 +27,7 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
       )}
     >
       <span className={cn('truncate', !team && 'font-normal opacity-35', lost && 'opacity-50')}>
-        {team ? team.name : m.is_bye ? 'Bye' : 'TBD'}
+        {team ? team.name : from ? slotName(from) : m.is_bye ? 'Bye' : 'TBD'}
       </span>
       {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary')}>{isCricketMatch(m) ? inningsText(score, wickets) : (score ?? 0)}</span> : null}
     </div>
@@ -46,7 +48,7 @@ function MatchBox({ m }: { m: Match }) {
   return (
     <Link
       to={`/matches/${m.id}`}
-      aria-label={`Match page: ${m.home_team?.name ?? 'TBD'} vs ${m.away_team?.name ?? 'TBD'}`}
+      aria-label={`Match page: ${sideName(m, 'home')} vs ${sideName(m, 'away')}`}
       className="relative flex flex-col gap-px outline-offset-2 transition-opacity hover:opacity-80"
     >
       {rows}

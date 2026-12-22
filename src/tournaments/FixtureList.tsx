@@ -8,6 +8,7 @@ import { Empty, StatusBadge, formatWhen, fromInputDateTime, toInputDateTime } fr
 import { Btn, ErrorBar, Field, inputCls, usePoll } from '@/app/ui'
 import { ResultForm } from './ResultForm'
 import { isCricketMatch, scoreLine } from './cricket'
+import { sideName } from './groups'
 import { ConfirmResult } from './live/ConfirmResult'
 
 /** e.g. "GMT+6": the zone kick-offs are entered in (stored with this offset, shown to viewers in theirs). */
@@ -107,11 +108,11 @@ function MatchRow({
     <li className={cn('border-2 border-foreground transition-colors', open && 'bg-foreground/5')}>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-4 md:px-6">
         <span className={cn('truncate text-right text-lg font-bold uppercase md:text-xl', done && !homeWon && 'opacity-50')}>
-          {m.home_team?.name ?? 'TBD'}
+          {sideName(m, 'home')}
         </span>
         <Link
           to={`/matches/${m.id}`}
-          aria-label={`Match page: ${m.home_team?.name ?? 'TBD'} vs ${m.away_team?.name ?? 'TBD'}`}
+          aria-label={`Match page: ${sideName(m, 'home')} vs ${sideName(m, 'away')}`}
           className={cn(
             'display relative min-w-24 px-3 py-1 text-center text-3xl transition-colors md:text-4xl',
             done && 'bg-foreground text-primary hover:bg-primary hover:text-primary-foreground',
@@ -125,10 +126,13 @@ function MatchRow({
           ) : null}
         </Link>
         <span className={cn('truncate text-lg font-bold uppercase md:text-xl', done && !awayWon && 'opacity-50')}>
-          {m.away_team?.name ?? 'TBD'}
+          {sideName(m, 'away')}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-foreground/15 px-4 py-2.5 text-sm md:px-6">
+        {m.group_label ? (
+          <span className="border border-foreground px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-widest">Group {m.group_label}</span>
+        ) : null}
         <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : cricket ? 'Result' : 'Full time') : undefined}</StatusBadge>
         {m.result_text ? <span className="font-bold">{m.result_text}</span> : null}
         {inPlay && m.live_text ? <span className="font-bold text-primary">{m.live_text}</span> : null}

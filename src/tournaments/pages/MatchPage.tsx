@@ -10,6 +10,7 @@ import { Player } from '@/streaming/Player'
 import { Timeline } from '../live/Timeline'
 import { ConfirmResult } from '../live/ConfirmResult'
 import { inningsText, isCricketMatch, oversText, scoreLine } from '../cricket'
+import { roundLabel, sideName } from '../groups'
 import { cricketState } from '../live/cricketLive'
 
 /** /matches/:id — anyone can follow a match: live score, clock, timeline and its stream. */
@@ -29,7 +30,7 @@ export function MatchPage() {
   useEffect(() => {
     if (!m) return
     const score = m.status === 'scheduled' ? 'vs' : scoreLine(m)
-    document.title = `${m.status === 'live' ? '● ' : ''}${m.home_team?.name ?? 'TBD'} ${score} ${m.away_team?.name ?? 'TBD'} — ArenaHub`
+    document.title = `${m.status === 'live' ? '● ' : ''}${sideName(m, 'home')} ${score} ${sideName(m, 'away')} — ArenaHub`
   }, [m])
 
   if (error instanceof ApiError && error.status === 404) {
@@ -61,7 +62,7 @@ export function MatchPage() {
             to={`/tournaments/${m.tournament_id}?tab=fixtures`}
             className="flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
           >
-            <Trophy className="size-3.5" aria-hidden /> {m.tournament_name} · {m.round_name}
+            <Trophy className="size-3.5" aria-hidden /> {m.tournament_name} · {roundLabel(m)}
           </Link>
           {m.can_score && m.status !== 'completed' ? (
             <Link
@@ -134,7 +135,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
     const [runs, wickets, balls] = side === 'home' ? [m.home_score, m.home_wickets, m.home_balls] : [m.away_score, m.away_wickets, m.away_balls]
     return (
       <span className={cn('text-xl font-bold uppercase leading-tight md:text-4xl', side === 'home' && 'text-right', done && !won && 'opacity-50')}>
-        {t?.name ?? 'TBD'}
+        {sideName(m, side)}
         {cricket && started && !m.no_result ? (
           <span className="block font-mono text-sm tracking-widest opacity-80" data-testid={`innings-${side}`}>
             {inningsText(runs, wickets)}

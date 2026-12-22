@@ -718,6 +718,85 @@ test('cricket ball by ball from a phone: extras, a wicket, a ball with no signal
   await scorerApi.api.dispose()
 })
 
+test('groups then knockout: group tables, the bracket fills from them, and a champion', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const depts = ['cs', 'mech', 'eee', 'civil', 'arts', 'business'] // snake draw: A = cs civil arts, B = mech eee business
+  const { t, fixtures } = await tournamentWithFixtures(
+    org,
+    { name: 'Freshers Futsal Cup', sport: 'football', format: 'groups', group_count: 2, advance_per_group: 2 },
+    depts,
+    (dept) => `${dept.toUpperCase()} FC`,
+  )
+  type M = { id: number; round: number; position: number; group_label: string | null; home_team: { name: string } | null; away_team: { name: string } | null }
+  const rank = (name: string) => depts.indexOf(name.split(' ')[0].toLowerCase())
+  const result = (id: number, home: number, away: number, extra: object = {}) =>
+    org.api.post(`/api/v1/matches/${id}/result`, { headers: org.headers, data: { home_score: home, away_score: away, ...extra } })
+  const groupStage = (fixtures as M[]).filter((m) => m.group_label).sort((a, b) => a.round - b.round || a.position - b.position)
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const p = await ctx.newPage()
+  p.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(p, 'organizer@arenahub.dev')
+
+  // Before any result: the knockout is drawn with labelled slots.
+  await p.goto(`/tournaments/${t.id}?tab=bracket`)
+  await expect(p.getByText('Semi-finals')).toBeVisible()
+  await expect(p.getByText('Group A winner')).toBeVisible()
+  await expect(p.getByText('Group B runner-up')).toBeVisible()
+  await expect(p.getByText('Matchday 1')).toHaveCount(0) // group matches stay off the bracket
+
+  // Every group match but one: the team registered first wins 1-0.
+  for (const m of groupStage.slice(0, -1)) {
+    const homeWins = rank(m.home_team!.name) < rank(m.away_team!.name)
+    expect((await result(m.id, homeWins ? 1 : 0, homeWins ? 0 : 1)).ok()).toBeTruthy()
+  }
+  await p.goto(`/tournaments/${t.id}?tab=table`)
+  await expect(p.getByRole('tab', { name: 'Groups' })).toHaveAttribute('aria-selected', 'true')
+  const groupA = p.locator('table', { has: p.locator('caption', { hasText: 'Group A' }) })
+  await expect(groupA.locator('tbody tr')).toHaveCount(3)
+  await expect(p.getByText(/Top 2 of each group/)).toBeVisible()
+
+  // The last group match is entered in the fixtures list, tagged with its group.
+  const last = groupStage[groupStage.length - 1]
+  await p.goto(`/tournaments/${t.id}?tab=fixtures`)
+  const row = p.locator('li', { hasText: last.home_team!.name }).filter({ hasText: last.away_team!.name }).filter({ hasText: `Group ${last.group_label}` })
+  await row.getByRole('button', { name: 'Manage' }).click()
+  const increase = row.getByRole('button', { name: /^Increase .* score$/ })
+  await increase.nth(rank(last.home_team!.name) < rank(last.away_team!.name) ? 0 : 1).click()
+  await row.getByRole('button', { name: 'Confirm result' }).click()
+  await expect(row).toContainText(/1–0|0–1/)
+
+  await p.goto(`/tournaments/${t.id}?tab=table`)
+  await expect(groupA.locator('tbody tr').first()).toContainText('CS FC')
+  await expect(p.getByText('Final').first()).toBeVisible()
+
+  // A1 v B2 and B1 v A2 are filled in.
+  await p.goto(`/tournaments/${t.id}?tab=bracket`)
+  await expect(p.getByRole('link', { name: 'Match page: CS FC vs EEE FC' })).toBeVisible()
+  await expect(p.getByRole('link', { name: 'Match page: MECH FC vs CIVIL FC' })).toBeVisible()
+  await expect(p.getByText('Group A winner')).toHaveCount(0)
+
+  // The knockout needs winners; the final crowns the champion.
+  const matches = (await (await org.api.get(`/api/v1/tournaments/${t.id}/matches`, { headers: org.headers })).json()) as (M & { round_name: string })[]
+  const semis = matches.filter((m) => m.round_name === 'Semi-finals').sort((a, b) => a.position - b.position)
+  expect((await result(semis[0].id, 1, 1)).status()).toBe(400)
+  expect((await result(semis[0].id, 2, 0)).ok()).toBeTruthy()
+  expect((await result(semis[1].id, 0, 1)).ok()).toBeTruthy()
+  const final = matches.find((m) => m.round_name === 'Final')!
+  expect((await result(final.id, 3, 1)).ok()).toBeTruthy()
+  await p.goto(`/tournaments/${t.id}?tab=bracket`)
+  // The page banner and the bracket's last column both name the champion.
+  await expect(p.getByText('Champion', { exact: true }).locator('xpath=..').getByText('CS FC', { exact: true })).toHaveCount(2)
+
+  // Phone: the group tables fit without sideways scrolling.
+  await p.setViewportSize({ width: 375, height: 800 })
+  await p.goto(`/tournaments/${t.id}?tab=table`)
+  await expect(groupA).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await ctx.close()
+  await org.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

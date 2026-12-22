@@ -20,6 +20,7 @@ import { minuteAt, scoreWith } from '../live/score'
 import { Timeline } from '../live/Timeline'
 import { CricketPad } from '../live/CricketPad'
 import { cricketState, scoreText } from '../live/cricketLive'
+import { roundLabel } from '../groups'
 
 /** /scorer/matches/:id — the live scoring console, built for a phone held at the touchline. */
 export function ScoreMatch() {
@@ -108,7 +109,7 @@ function Console() {
       <Container className="max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-widest">
           <Link to={`/tournaments/${m.tournament_id}?tab=fixtures`} className="flex items-center gap-1 hover:text-primary">
-            {m.tournament_name} · {m.round_name} <ArrowUpRight className="size-3" aria-hidden />
+            {m.tournament_name} · {roundLabel(m)} <ArrowUpRight className="size-3" aria-hidden />
           </Link>
           <SyncState connected={connected} offline={queue.offline} pending={queue.pending.length} />
         </div>

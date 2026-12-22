@@ -7,6 +7,7 @@ import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatWhen,
 import { Btn, ErrorBar, Page } from '@/app/ui'
 import { ResultForm } from '../ResultForm'
 import { scoreLine } from '../cricket'
+import { roundLabel } from '../groups'
 
 export function ScorerMatches() {
   return (
@@ -86,7 +87,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
     <li className="flex flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">
-          {m.tournament_name} · {m.round_name}
+          {m.tournament_name} · {roundLabel(m)}
         </span>
         <StatusBadge status={m.status}>{done ? 'Final' : m.status === 'scheduled' ? 'To score' : undefined}</StatusBadge>
       </div>
