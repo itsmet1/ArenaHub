@@ -4,7 +4,8 @@ import re
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, false as sa_false
+from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, false as sa_false
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -97,12 +98,17 @@ class Tournament(Base):
     group_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     advance_per_group: Mapped[int | None] = mapped_column(Integer, nullable=True)
     organizer_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # Moderation: set while an admin has hidden the tournament (only its organizer and admins see it).
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hidden_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    hidden_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     champion_team_id: Mapped[int | None] = mapped_column(
         ForeignKey("teams.id", use_alter=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     organizer: Mapped[User] = relationship(foreign_keys=[organizer_id])
+    hidden_by: Mapped[User | None] = relationship(foreign_keys=[hidden_by_id])
     teams: Mapped[list["Team"]] = relationship(
         back_populates="tournament",
         foreign_keys="Team.tournament_id",
@@ -271,6 +277,34 @@ class Notification(Base):
     link: Mapped[str | None] = mapped_column(String(200), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AuditEntry(Base):
+    """Who changed what, and what it was before. Append-only: nothing edits or deletes entries.
+
+    Live events aren't copied here (match_events keeps them, with who recorded or undid each);
+    the confirmed result is.
+    """
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(40), index=True)  # e.g. "match.result_corrected"
+    entity: Mapped[str] = mapped_column(String(20))  # tournament | team | match | user | channel
+    entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tournament_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    summary: Mapped[str] = mapped_column(Text)
+    before: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True)
+    after: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    actor: Mapped[User | None] = relationship()
+    tournament: Mapped[Tournament | None] = relationship()
 
 
 # ---------- Live streaming ----------

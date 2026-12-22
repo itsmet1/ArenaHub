@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from ..models import (
     User,
 )
 from ..schemas import (
+    AuditOut,
     GenerateFixturesIn,
     MatchOut,
     StandingsOut,
@@ -31,6 +32,8 @@ from ..schemas import (
     TournamentUpdate,
 )
 from ..security import get_current_user, get_optional_user, require_roles
+from ..services.audit import audit, changed
+from ..services.audit_query import MAX_PAGE, audit_page
 from ..services.fixtures import generate_fixtures
 from ..services.groups import is_groups, settings_problem
 from ..services.notifications import approved_teams, notify, notify_audience
@@ -85,6 +88,9 @@ def create_tournament(
 ):
     t = Tournament(**data.model_dump(), organizer_id=user.id)
     db.add(t)
+    db.flush()
+    audit(db, user, "tournament.created", f"Created {t.name}", entity="tournament", entity_id=t.id,
+          tournament=t, after=data.model_dump())
     db.commit()
     return tournament_out(db, user, t)
 
@@ -136,6 +142,10 @@ def update_tournament(
         )
         if problem:
             raise HTTPException(400, problem)
+    before, after = changed(t, changes)
+    if after:
+        audit(db, user, "tournament.updated", f"Changed {', '.join(after)} of {t.name}",
+              entity="tournament", entity_id=t.id, tournament=t, before=before, after=after)
     for field, value in changes.items():
         setattr(t, field, value)
     db.commit()
@@ -153,6 +163,10 @@ def change_status(
     require_owner(user, t)
     if data.status not in ALLOWED_STATUS_CHANGES.get(t.status, set()):
         raise HTTPException(400, f"Can't change status from {t.status.value} to {data.status.value}")
+    audit(db, user, "tournament.status_changed",
+          f"{t.name}: {t.status.value.replace('_', ' ')} → {data.status.value.replace('_', ' ')}",
+          entity="tournament", entity_id=t.id, tournament=t,
+          before={"status": t.status}, after={"status": data.status})
     t.status = data.status
     db.commit()
     return tournament_out(db, user, t)
@@ -212,6 +226,9 @@ def delete_tournament(
     require_owner(user, t)
     if t.status != TournamentStatus.draft:
         raise HTTPException(400, "Only draft tournaments can be deleted")
+    # No tournament link: the tournament is gone, the entry stays (with its name in the summary).
+    audit(db, user, "tournament.deleted", f"Deleted the draft {t.name}", entity="tournament", entity_id=t.id,
+          before={"name": t.name, "sport": t.sport, "format": t.format})
     db.delete(t)
     db.commit()
 
@@ -321,6 +338,10 @@ def create_fixtures(
     teams = sorted(approved_teams(t.teams), key=lambda team: team.created_at)
     matches = generate_fixtures(db, t, teams, data.shuffle, data.double_round_robin)
     t.status = TournamentStatus.in_progress
+    audit(db, user, "fixtures.generated", f"Generated {len(matches)} fixtures for {t.name}",
+          entity="tournament", entity_id=t.id, tournament=t,
+          after={"matches": len(matches), "teams": len(teams), "shuffle": data.shuffle,
+                 "double_round_robin": data.double_round_robin})
     notify_audience(
         db, t, teams, "fixture_published", f"Fixtures for {t.name} are published.", f"/tournaments/{t.id}"
     )
@@ -339,6 +360,8 @@ def reset_fixtures(
     # Any match that has started (live, finished or with a result) keeps the fixtures in place.
     if any(m.status != MatchStatus.scheduled and not m.is_bye for m in t.matches):
         raise HTTPException(400, "Matches have started or have results; fixtures can't be reset")
+    audit(db, user, "fixtures.reset", f"Reset the fixtures of {t.name}", entity="tournament", entity_id=t.id,
+          tournament=t, before={"matches": len(t.matches)})
     for m in list(t.matches):
         m.next_match_id = None
     # Streams showing these fixtures keep running, just without the link.
@@ -391,3 +414,17 @@ def standings(
     if t.format == TournamentFormat.knockout:
         raise HTTPException(400, "A knockout has no table; see the bracket")
     return compute_standings(t)
+
+
+@router.get("/{tournament_id}/audit-log", response_model=list[AuditOut])
+def tournament_audit_log(
+    tournament_id: int,
+    before_id: int | None = None,
+    limit: int = Query(default=50, ge=1, le=MAX_PAGE),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """The tournament's history for its organizer (and admins), newest first."""
+    t = get_tournament_or_404(db, tournament_id)
+    require_owner(user, t)
+    return audit_page(db, tournament_id=t.id, before_id=before_id, limit=limit)

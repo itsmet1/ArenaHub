@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..database import get_db
 from ..services import cricket, scoring
+from ..services.audit import audit
 from ..services.sports import is_cricket
 from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import (
@@ -46,6 +47,13 @@ WHIP_USER = "publisher"
 
 def can_manage(user: Optional[User], ch: Channel) -> bool:
     return user is not None and (user.role == Role.admin or user.id == ch.owner_id)
+
+
+def log_channel(db: Session, user: User, ch: Channel, action: str, summary: str) -> None:
+    """Audit a stop/resume; filed under the linked match's tournament, if any."""
+    audit(db, user, action, summary, entity="channel", entity_id=ch.id,
+          tournament=ch.match.tournament_id if ch.match else None,
+          before={"stopped": action == "channel.resumed"}, after={"stopped": action == "channel.stopped"})
 
 
 def can_stop(user: Optional[User], ch: Channel) -> bool:
@@ -379,6 +387,7 @@ async def stop_channel(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the channel's owner or the fixture's organizer can stop it")
     if ch.stopped_at is None:
         ch.stopped_at = utcnow()
+        log_channel(db, user, ch, "channel.stopped", f"Stopped the stream {ch.title}")
         db.commit()
     kicked = await media.kick_publisher(ch.media_path)
     return ChannelStopped(channel=to_out(ch, await media.path_status(ch.media_path), s, user), kicked=kicked)
@@ -393,6 +402,8 @@ async def resume_channel(
     user: User = Depends(get_current_user),
 ):
     """Allow encoders to publish again after a stop."""
+    if ch.stopped_at is not None:
+        log_channel(db, user, ch, "channel.resumed", f"Allowed the stream {ch.title} again")
     ch.stopped_at = None
     db.commit()
     return to_out(ch, await media.path_status(ch.media_path), s, user)

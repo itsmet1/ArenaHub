@@ -617,3 +617,23 @@ class MediaAuthRequest(BaseModel):
 
 class ChannelList(BaseModel):
     items: List[ChannelOut]
+
+
+# ---------- Audit log ----------
+class TournamentBrief(ORM):
+    id: int
+    name: str
+
+
+class AuditOut(ORM):
+    id: int
+    action: str
+    entity: str
+    entity_id: int | None
+    tournament_id: int | None
+    tournament: TournamentBrief | None  # None once the tournament (a draft) is deleted
+    actor: UserBrief | None
+    summary: str
+    before: dict | None
+    after: dict | None
+    created_at: datetime

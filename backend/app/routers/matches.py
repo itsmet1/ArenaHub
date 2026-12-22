@@ -9,6 +9,7 @@ from ..schemas import (
     RosterPlayer,
 )
 from ..security import get_current_user, get_optional_user, require_roles
+from ..services.audit import audit, changed, result_of, score_text, teams_of
 from ..services.cricket import record_cricket_result, result_text
 from ..services.fixtures import record_result
 from ..services.match_times import describe_kickoff, same_kickoff
@@ -105,6 +106,13 @@ def update_match(
                    f"You're assigned to score {label(m)} ({m.tournament.name}).", "/scorer")
 
     time_changed = "scheduled_at" in changes and not same_kickoff(changes["scheduled_at"], m.scheduled_at)
+    before, after = changed(m, changes)
+    if "scheduled_at" in after and not time_changed:  # the same moment, written another way
+        before.pop("scheduled_at")
+        after.pop("scheduled_at")
+    if after:
+        audit(db, user, "match.updated", f"{teams_of(m)} ({m.tournament.name}): changed {', '.join(after)}",
+              entity="match", entity_id=m.id, tournament=m.tournament_id, before=before, after=after)
     for field, value in changes.items():
         setattr(m, field, value)
 
@@ -145,6 +153,7 @@ def enter_result(
         raise HTTPException(409, "This match is being scored live. Finish it and confirm the result instead.")
     was_completed = m.status == MatchStatus.completed
     champion_before = current_champion(m.tournament)
+    result_before = result_of(m)
 
     if is_cricket(m.tournament.sport):
         record_cricket_result(db, m, data)
@@ -155,9 +164,19 @@ def enter_result(
 
     announce_result(db, m, corrected=was_completed)
     announce_champion(db, m.tournament, champion_before)
+    log_result(db, user, m, result_before, "match.result_corrected" if was_completed else "match.result_entered")
     db.commit()
     db.refresh(m)
     return m
+
+
+def log_result(db: Session, user: User, m: Match, before: dict, action: str) -> None:
+    after = result_of(m)
+    verb = {"match.result_corrected": "corrected", "match.result_entered": "entered",
+            "match.result_confirmed": "confirmed"}[action]
+    change = f"{score_text(before)} → {score_text(after)}" if action == "match.result_corrected" else score_text(after)
+    audit(db, user, action, f"{teams_of(m)} ({m.tournament.name}): result {verb}, {change}",
+          entity="match", entity_id=m.id, tournament=m.tournament_id, before=before, after=after)
 
 
 # ---------- Live scoring ----------
@@ -280,6 +299,7 @@ def confirm_match(match_id: int, response: Response, data: ConfirmIn | None = No
     if m.status != MatchStatus.finished:
         raise HTTPException(409, "Only a finished match can be confirmed")
     champion_before = current_champion(m.tournament)
+    result_before = result_of(m)
     if data and data.no_result:
         if not is_cricket(m.tournament.sport):
             raise HTTPException(400, "Only cricket matches can end with no result")
@@ -289,6 +309,7 @@ def confirm_match(match_id: int, response: Response, data: ConfirmIn | None = No
     m.version += 1
     announce_result(db, m, corrected=False)
     announce_champion(db, m.tournament, champion_before)
+    log_result(db, user, m, result_before, "match.result_confirmed")
     db.commit()
     db.refresh(m)
     return live_view(m, user, response)

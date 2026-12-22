@@ -285,3 +285,35 @@ def test_follows_round_trip(engine):
         c.execute(text("DELETE FROM tournaments WHERE id = :t"), {"t": t_id})
         assert c.scalar(text("SELECT count(*) FROM tournament_follows")) == 0
     check_database_revision(engine)
+
+
+def test_moderation_round_trip(engine):
+    """0011 adds audit_log and the hide columns; an entry outlives its tournament and actor."""
+    seed.run(engine)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0010_follows")
+    engine.dispose()
+    assert "audit_log" not in inspect(engine).get_table_names()
+    assert "hidden_at" not in {col["name"] for col in inspect(engine).get_columns("tournaments")}
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        if engine.dialect.name == "sqlite":
+            c.execute(text("PRAGMA foreign_keys = ON"))
+        org = c.scalar(text("SELECT id FROM users ORDER BY id LIMIT 1"))
+        c.execute(text("INSERT INTO tournaments (name, sport, category, format, status, max_teams, min_squad, "
+                       "max_squad, points_win, points_draw, points_loss, organizer_id, created_at, hidden_at, "
+                       "hidden_by_id, hidden_reason) VALUES ('Tmp', 'football', 'sports', 'league', 'draft', 8, 1, "
+                       "20, 3, 1, 0, :o, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, :o, 'spam')"), {"o": org})
+        t_id = c.scalar(text("SELECT max(id) FROM tournaments"))
+        c.execute(text("INSERT INTO audit_log (actor_id, action, entity, entity_id, tournament_id, summary, "
+                       "before, after, created_at) VALUES (:o, 'tournament.updated', 'tournament', :t, :t, 's', "
+                       "'{\"venue\": null}', '{\"venue\": \"X\"}', CURRENT_TIMESTAMP)"), {"o": org, "t": t_id})
+        c.execute(text("DELETE FROM tournaments WHERE id = :t"), {"t": t_id})
+        assert c.scalar(text("SELECT count(*) FROM audit_log WHERE entity_id = :t AND tournament_id IS NULL"),
+                        {"t": t_id}) == 1
+    check_database_revision(engine)

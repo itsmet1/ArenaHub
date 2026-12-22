@@ -6,6 +6,7 @@ from ..database import get_db
 from ..models import Notification, Player, Role, Team, TeamStatus, TournamentStatus, User
 from ..schemas import TeamIn, TeamOut, TeamReview
 from ..security import get_current_user, get_optional_user, require_roles
+from ..services.audit import audit
 from ..services.notifications import notify
 from ..services.team_members import build_players
 from .common import is_owner, require_owner
@@ -253,6 +254,11 @@ def review_team(
         if approved >= t.max_teams:
             raise HTTPException(400, "The tournament already has the maximum number of teams")
 
+    audit(db, user, "team.reviewed",
+          f"{team.name} in {t.name}: {team.status.value.replace('_', ' ')} → {data.decision.replace('_', ' ')}",
+          entity="team", entity_id=team.id, tournament=t,
+          before={"status": team.status, "note": team.review_note},
+          after={"status": data.decision, "note": data.note})
     team.status = TeamStatus(data.decision)
     team.review_note = data.note
     type_, template = REVIEW_MESSAGES[data.decision]

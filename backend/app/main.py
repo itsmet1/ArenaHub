@@ -17,7 +17,7 @@ from .database import SessionLocal, engine
 from .migrations import migration_heads
 from .models import Channel
 from .realtime import hub
-from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users, ws
+from .routers import admin, auth, channels, matches, media_auth, notifications, teams, tournaments, users, ws
 from .services.media import get_media
 
 log = logging.getLogger("arenahub")
@@ -136,7 +136,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws):
+    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws, admin):
         app.include_router(r.router, prefix=API_PREFIX)
 
     @app.get(f"{API_PREFIX}/health", tags=["health"])
