@@ -165,6 +165,8 @@ class TournamentOut(ORM):
     champion_team_id: int | None
     approved_teams: int = 0
     pending_teams: int = 0
+    followers: int = 0  # how many users follow it (never who)
+    following: bool = False  # whether the signed-in user follows it
     created_at: datetime
 
 

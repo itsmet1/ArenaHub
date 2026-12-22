@@ -251,3 +251,35 @@ def test_group_stage_round_trips(engine):
         assert c.scalar(text("SELECT format FROM tournaments WHERE id = :t"), {"t": t_id}) == "groups"
         assert c.scalar(text("SELECT group_label FROM teams WHERE id = :id"), {"id": team_id}) is None
     check_database_revision(engine)
+
+
+def test_follows_round_trip(engine):
+    """0010 adds tournament_follows; a follow goes with its tournament."""
+    seed.run(engine)
+    cfg = alembic_config()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.downgrade(cfg, "0009_group_stage")
+    engine.dispose()
+    assert "tournament_follows" not in inspect(engine).get_table_names()
+    with engine.begin() as c:
+        cfg.attributes["connection"] = c
+        command.upgrade(cfg, "head")
+    engine.dispose()
+    with engine.begin() as c:
+        if engine.dialect.name == "sqlite":
+            c.execute(text("PRAGMA foreign_keys = ON"))
+        t_id = c.scalar(text("SELECT id FROM tournaments WHERE status = 'draft' ORDER BY id LIMIT 1"))
+        if t_id is None:  # no draft in the seed: make a throwaway one
+            org = c.scalar(text("SELECT id FROM users ORDER BY id LIMIT 1"))
+            c.execute(text("INSERT INTO tournaments (name, sport, category, format, status, max_teams, "
+                           "min_squad, max_squad, points_win, points_draw, points_loss, organizer_id, "
+                           "created_at) VALUES ('Tmp', 'football', 'sports', 'league', 'draft', 8, 1, 20, "
+                           "3, 1, 0, :o, CURRENT_TIMESTAMP)"), {"o": org})
+            t_id = c.scalar(text("SELECT max(id) FROM tournaments"))
+        user = c.scalar(text("SELECT id FROM users ORDER BY id LIMIT 1"))
+        c.execute(text("INSERT INTO tournament_follows (user_id, tournament_id, created_at) "
+                       "VALUES (:u, :t, CURRENT_TIMESTAMP)"), {"u": user, "t": t_id})
+        c.execute(text("DELETE FROM tournaments WHERE id = :t"), {"t": t_id})
+        assert c.scalar(text("SELECT count(*) FROM tournament_follows")) == 0
+    check_database_revision(engine)

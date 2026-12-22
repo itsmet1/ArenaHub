@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -11,6 +12,7 @@ from ..models import (
     Team,
     TeamStatus,
     Tournament,
+    TournamentFollow,
     TournamentFormat,
     TournamentStatus,
     User,
@@ -36,7 +38,7 @@ from ..services.standings import compute_standings
 from ..services.sports import is_cricket
 from ..services.stats import compute_stats
 from ..services.team_members import build_players
-from .common import get_tournament_or_404, is_owner, require_owner, tournament_out
+from .common import get_tournament_or_404, is_owner, require_owner, tournament_out, tournament_outs
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
 
@@ -54,10 +56,15 @@ def list_tournaments(
     status: TournamentStatus | None = None,
     category: str | None = None,
     mine: bool = False,
+    following: bool = False,
     db: Session = Depends(get_db),
     user: User | None = Depends(get_optional_user),
 ):
     query = select(Tournament).order_by(Tournament.created_at.desc())
+    if following:
+        if user is None:
+            raise HTTPException(401, "Sign in to see the tournaments you follow")
+        query = query.join(TournamentFollow).where(TournamentFollow.user_id == user.id)
     if status:
         query = query.where(Tournament.status == status)
     if category:
@@ -67,7 +74,7 @@ def list_tournaments(
     tournaments = db.scalars(query).all()
     # Drafts are only visible to their organizer (and admins)
     visible = [t for t in tournaments if t.status != TournamentStatus.draft or is_owner(user, t)]
-    return [tournament_out(t) for t in visible]
+    return tournament_outs(db, user, visible)
 
 
 @router.post("", response_model=TournamentOut, status_code=201)
@@ -79,7 +86,7 @@ def create_tournament(
     t = Tournament(**data.model_dump(), organizer_id=user.id)
     db.add(t)
     db.commit()
-    return tournament_out(t)
+    return tournament_out(db, user, t)
 
 
 @router.get("/{tournament_id}", response_model=TournamentOut)
@@ -91,7 +98,7 @@ def get_tournament(
     t = get_tournament_or_404(db, tournament_id)
     if t.status == TournamentStatus.draft and not is_owner(user, t):
         raise HTTPException(404, "Tournament not found")
-    return tournament_out(t)
+    return tournament_out(db, user, t)
 
 
 @router.patch("/{tournament_id}", response_model=TournamentOut)
@@ -132,7 +139,7 @@ def update_tournament(
     for field, value in changes.items():
         setattr(t, field, value)
     db.commit()
-    return tournament_out(t)
+    return tournament_out(db, user, t)
 
 
 @router.patch("/{tournament_id}/status", response_model=TournamentOut)
@@ -148,7 +155,51 @@ def change_status(
         raise HTTPException(400, f"Can't change status from {t.status.value} to {data.status.value}")
     t.status = data.status
     db.commit()
-    return tournament_out(t)
+    return tournament_out(db, user, t)
+
+
+# ---------- Following ----------
+def get_followable(db: Session, user: User, tournament_id: int) -> Tournament:
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft:
+        if not is_owner(user, t):
+            raise HTTPException(404, "Tournament not found")
+        raise HTTPException(400, "Open the tournament before following it")
+    return t
+
+
+@router.put("/{tournament_id}/follow", response_model=TournamentOut)
+def follow(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Follow a tournament. Following it again changes nothing."""
+    t = get_followable(db, user, tournament_id)
+    if db.get(TournamentFollow, (user.id, t.id)) is None:
+        db.add(TournamentFollow(user_id=user.id, tournament_id=t.id))
+        try:
+            db.commit()
+        except IntegrityError:  # a second click won the race; the follow exists either way
+            db.rollback()
+    return tournament_out(db, user, t)
+
+
+@router.delete("/{tournament_id}/follow", response_model=TournamentOut)
+def unfollow(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Stop following. Works however the tournament has moved on, and when not following."""
+    t = get_tournament_or_404(db, tournament_id)
+    if t.status == TournamentStatus.draft and not is_owner(user, t):
+        raise HTTPException(404, "Tournament not found")
+    row = db.get(TournamentFollow, (user.id, t.id))
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return tournament_out(db, user, t)
 
 
 @router.delete("/{tournament_id}", status_code=204)

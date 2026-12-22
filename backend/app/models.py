@@ -111,6 +111,19 @@ class Tournament(Base):
     matches: Mapped[list["Match"]] = relationship(
         back_populates="tournament", cascade="all, delete-orphan"
     )
+    follows: Mapped[list["TournamentFollow"]] = relationship(cascade="all, delete-orphan")
+
+
+class TournamentFollow(Base):
+    """A user following a tournament, to be told about its fixtures, results and champion."""
+
+    __tablename__ = "tournament_follows"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(
+        ForeignKey("tournaments.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Team(Base):
