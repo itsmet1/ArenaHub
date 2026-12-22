@@ -6,7 +6,7 @@
   start if the database is not at the latest migration.
 - **Exact DDL:** [schema.sql](schema.sql), generated from the migrations.
 
-Every table has a surrogate primary key `id` (auto-increment integer). Timestamps are stored with time
+Every table has a surrogate primary key `id` (auto-increment integer), except `tournament_follows`, keyed by its (user, tournament) pair. Timestamps are stored with time
 zone (`timestamptz`, UTC).
 
 ## Tables
@@ -136,10 +136,19 @@ events that are not voided.
 |---|---|---|---|---|
 | id | integer | no | PK | |
 | user_id | integer | no | FK → users.id, indexed | recipient |
-| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, match_finished, result_available |
+| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, match_live, match_finished, result_available, knockout_draw, champion |
 | message | text | no | | |
 | link | varchar(200) | yes | | page to open |
 | is_read | boolean | no | default false | |
+| created_at | timestamptz | no | now | |
+
+### tournament_follows
+A user following a tournament, to be sent its fixtures, live matches, results and champion.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| user_id | integer | no | PK, FK → users.id (ON DELETE CASCADE) | follower |
+| tournament_id | integer | no | PK, FK → tournaments.id (ON DELETE CASCADE), indexed | followed tournament |
 | created_at | timestamptz | no | now | |
 
 ### channels
@@ -211,12 +220,15 @@ One row per issued refresh token (keeps users signed in; access tokens last 15 m
 | 19 | match_events.player_id | players | many → 0..1 | player credited | **database sets NULL** (name kept in player_name) |
 | 20 | match_events.created_by_id / voided_by_id | users | many → 0..1 | who recorded / undid it | blocked |
 | 21 | matches.batted_first_team_id | teams | many → 0..1 | cricket: side that batted first | blocked |
+| 22 | tournament_follows.user_id | users | many → 1 | tournaments a user follows | **database deletes the follows** |
+| 23 | tournament_follows.tournament_id | tournaments | many → 1 | a tournament's followers | **database deletes the follows** (the app too) |
 
 "Blocked" = the foreign key has no ON DELETE rule, so the database refuses to delete a parent that is
 still referenced. The application never deletes users (it disables them), which keeps history intact.
 
 **Many-to-many relationships** are resolved through tables: users ↔ teams through `players` (a user can
-play in many teams, a team has many users) and teams ↔ tournaments through registration rows in `teams`.
+play in many teams, a team has many users), teams ↔ tournaments through registration rows in `teams`, and
+users ↔ tournaments (following) through `tournament_follows`.
 
 ## Enumerations
 
@@ -291,6 +303,7 @@ All checks run on the server (`backend/app/security.py` and the routers).
 | match_events | unique (`match_id`, `seq`), unique (`match_id`, `client_id`); index `match_id` | ordered timeline; idempotent re-sends |
 | channels | unique `slug`; index `owner_id`, `match_id` | public URL; "my channels"; streams of a tournament |
 | notifications | index `user_id` | inbox and unread count |
+| tournament_follows | primary key (`user_id`, `tournament_id`); index `tournament_id` | one follow per user per tournament; a tournament's followers and their count |
 | refresh_tokens | unique `token_hash`; index `user_id`, `family_id` | token lookup; revoke a whole session |
 | password_reset_tokens | unique `token_hash`; index `user_id` | |
 
@@ -324,3 +337,4 @@ past tournaments. For a live-scored match, `matches.home_score`/`away_score` are
 | 0007_channel_stop | channels.stopped_at (stop stream) |
 | 0008_cricket | tournaments.overs_per_innings (20 for existing cricket tournaments); matches wickets, balls, batted_first_team_id, no_result |
 | 0009_group_stage | `groups` format; tournaments.group_count, advance_per_group; teams.group_label; matches.group_label, home_from, away_from |
+| 0010_follows | tournament_follows (who follows which tournament) |

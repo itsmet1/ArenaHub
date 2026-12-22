@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1–5 are done, including cricket (live ball by ball and net run rate) and groups followed by a knockout; Sprint 6 (hardening and release) is next.
+Sprints 1–5 are done, including cricket (live ball by ball and net run rate), groups followed by a knockout and following tournaments; Sprint 6 (hardening and release) is next.
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -26,7 +26,8 @@ How to run everything: [`README.md`](../README.md).
 | Live scoring events (goals, cards, timeline), scorer console with offline queue, match page, overlay driven by events, confirm & stop stream, tournament stats | ✅ Done (Sprint 4) |
 | Cricket: overs per innings, scorecard results, net run rate table, live ball-by-ball scoring, overlay | ✅ Done (Sprint 5) |
 | Groups + knockout: snake draw, group tables, bracket filled from the groups | ✅ Done (Sprint 5) |
-| Follow tournaments, moderation & audit log | ⏳ Not started |
+| Follow tournaments: Follow button, Following page, followers told of fixtures, live matches, results and the champion | ✅ Done (Sprint 5) |
+| Tournament moderation & audit log | ⏳ Not started |
 | Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
 
 ---
@@ -339,6 +340,14 @@ ArenaHub streams video itself through **MediaMTX** (`media/mediamtx.yml`). See `
 - Bell dropdown with unread count, mark-as-read, filter by type (matches the Signals section).
 - Users can "follow" a tournament to receive its result notifications (`follows(user_id, tournament_id)`).
 
+> **As built (follows).** Table `tournament_follows(user_id, tournament_id, created_at)`, keyed by the pair.
+> `PUT`/`DELETE /tournaments/{id}/follow` (both safe to repeat; drafts can't be followed),
+> `GET /tournaments?following=true`, and `followers` / `following` on every tournament. Followers get
+> `fixture_published`, `time_changed`, `match_live` (new), `result_available`, `knockout_draw` (one summary)
+> and `champion` (new; also sent to every team's captain). A captain who follows gets one copy of each.
+> No email yet. The frontend has a Follow button in the tournament header and a `/following` page
+> (status, then the live match, the next match or the champion).
+
 ### 5.8 AI helper (stretch)
 - Read-only: answers questions using ArenaHub data (rules text, fixtures, results) passed as context; produces recaps, summaries, captions, announcement drafts.
 - **Never** gets write tools for scores. A "change score" request returns a drafted correction request for an organizer to confirm (as shown on the landing page).
@@ -374,7 +383,7 @@ Base: `/api/v1`. JSON. Errors: `{ "detail": str, "code": str }`. Pagination: `?p
 | GET | `/tournaments/{slug}` | public (if `is_public`) |
 | PATCH / DELETE | `/tournaments/{id}` | owner (delete only in draft) |
 | POST | `/tournaments/{id}/status` (open/close registration, start, complete) | owner |
-| POST/DELETE | `/tournaments/{id}/follow` | auth |
+| PUT/DELETE | `/tournaments/{id}/follow` (built as PUT, safe to repeat) | auth |
 
 **Teams**
 | GET | `/tournaments/{id}/teams` | public (approved only) / owner (all) |
@@ -430,6 +439,7 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 /scorer/matches/:id                 Scorer console (built; the plan below said /dashboard/scoring/:matchId)
 
 /dashboard                          Redirects to role-appropriate home
+/following                          Followed tournaments (built; instead of a section on /dashboard/me)
 /dashboard/me                       My teams, my matches, followed tournaments
 /dashboard/teams/:id                Captain: squad, status, upcoming fixtures
 /dashboard/scoring                  Scorer: assigned matches
@@ -546,7 +556,8 @@ Each sprint = 2 weeks, ends with a demo.
 ### Sprint 5 (Weeks 9–10) — Streaming, notifications, cricket, admin
 - [x] Native streaming: MediaMTX ingest (browser WHIP, OBS RTMP/WHIP/SRT), WebRTC + HLS player, scoreboard overlay, replays (done early)
 - [x] Link channels to matches (overlay shows the fixture and its official result, and the live score from scorer events)
-- [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`). Follow tournaments: not done
+- [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`)
+- [x] Follow tournaments: Follow button, `/following` page; followers hear fixtures, live matches, results, the knockout draw and the champion
 - [x] Cricket: overs per innings, scorecard results, NRR standings, and (beyond the plan) live ball-by-ball scoring with the overlay
 - [x] Admin console: users and roles. Tournament moderation and audit log: not done
 - [x] Result correction flow

@@ -1,7 +1,7 @@
 -- ArenaHub database schema (PostgreSQL 17)
 --
 -- Generated, not hand-written: an empty PostgreSQL database was built by running every Alembic
--- migration (backend/alembic/versions, 0001_baseline ... 0009_group_stage) and then exported with
+-- migration (backend/alembic/versions, 0001_baseline ... 0010_follows) and then exported with
 --   pg_dump --schema-only --no-owner --no-privileges
 -- so this is exactly the schema the application runs on. To rebuild a database, run the migrations
 -- (cd backend && .venv/bin/alembic upgrade head) rather than this file.
@@ -300,6 +300,14 @@ CREATE SEQUENCE public.teams_id_seq
 
 ALTER SEQUENCE public.teams_id_seq OWNED BY public.teams.id;
 
+-- Name: tournament_follows; Type: TABLE
+
+CREATE TABLE public.tournament_follows (
+    user_id integer NOT NULL,
+    tournament_id integer NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
 -- Name: tournaments; Type: TABLE
 
 CREATE TABLE public.tournaments (
@@ -459,6 +467,11 @@ ALTER TABLE ONLY public.refresh_tokens
 ALTER TABLE ONLY public.teams
     ADD CONSTRAINT teams_pkey PRIMARY KEY (id);
 
+-- Name: tournament_follows tournament_follows_pkey; Type: CONSTRAINT
+
+ALTER TABLE ONLY public.tournament_follows
+    ADD CONSTRAINT tournament_follows_pkey PRIMARY KEY (user_id, tournament_id);
+
 -- Name: tournaments tournaments_pkey; Type: CONSTRAINT
 
 ALTER TABLE ONLY public.tournaments
@@ -510,6 +523,10 @@ CREATE INDEX ix_refresh_tokens_family_id ON public.refresh_tokens USING btree (f
 -- Name: ix_refresh_tokens_user_id; Type: INDEX
 
 CREATE INDEX ix_refresh_tokens_user_id ON public.refresh_tokens USING btree (user_id);
+
+-- Name: ix_tournament_follows_tournament_id; Type: INDEX
+
+CREATE INDEX ix_tournament_follows_tournament_id ON public.tournament_follows USING btree (tournament_id);
 
 -- Name: ix_users_email; Type: INDEX
 
@@ -628,6 +645,16 @@ ALTER TABLE ONLY public.teams
 
 ALTER TABLE ONLY public.teams
     ADD CONSTRAINT teams_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES public.tournaments(id);
+
+-- Name: tournament_follows tournament_follows_tournament_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.tournament_follows
+    ADD CONSTRAINT tournament_follows_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES public.tournaments(id) ON DELETE CASCADE;
+
+-- Name: tournament_follows tournament_follows_user_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.tournament_follows
+    ADD CONSTRAINT tournament_follows_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 -- Name: tournaments tournaments_champion_team_id_fkey; Type: FK CONSTRAINT
 

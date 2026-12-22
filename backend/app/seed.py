@@ -8,7 +8,7 @@ Demo accounts (password for all: arena123):
   admin@arenahub.dev      Admin
   organizer@arenahub.dev  Organizer
   scorer@arenahub.dev     Scorer
-  viewer@arenahub.dev     Viewer
+  viewer@arenahub.dev     Viewer (follows Campus Cup and Freshers Futsal)
   cs@arenahub.dev         Team Captain (CS Dept) ... and more captains below
 """
 from sqlalchemy import Engine
@@ -19,11 +19,13 @@ from .migrations import reset_schema
 from .services.usernames import username_from_email
 from .models import (
     Channel,
+    MatchStatus,
     Player,
     Role,
     Team,
     TeamStatus,
     Tournament,
+    TournamentFollow,
     TournamentFormat,
     TournamentStatus,
     User,
@@ -69,7 +71,7 @@ def run(engine: Engine | None = None):
     user("Admin", "admin@arenahub.dev", Role.admin)
     organizer = user("Sports Club", "organizer@arenahub.dev", Role.organizer)
     scorer = user("Referee Hasan", "scorer@arenahub.dev", Role.scorer)
-    user("Student Viewer", "viewer@arenahub.dev", Role.viewer)
+    viewer = user("Student Viewer", "viewer@arenahub.dev", Role.viewer)
     democaptain = user("Demo Captain", "democaptain@arenahub.dev", Role.captain, "democaptain")
     demoplayer = user("Demo Player", "demoplayer@arenahub.dev", Role.player, "demoplayer")
     captains = {slug: user(f"{name} Captain", f"{slug}@arenahub.dev", Role.captain)
@@ -236,6 +238,23 @@ def run(engine: Engine | None = None):
         m.scheduled_at = f"2027-02-{m.round * 2 - 1:02d}T{15 + m.position}:00+06:00"
     for m, (home, away) in zip([m for m in futsal_matches if m.group_label], group_scores):
         record_result(db, m, home, away, None)
+
+    # Follows: the viewer follows Campus Cup and Freshers Futsal (see /following), the demo captain
+    # follows Freshers Futsal too. The viewer's bell already holds the news a follower would have had.
+    db.flush()
+    db.add_all([
+        TournamentFollow(user_id=viewer.id, tournament_id=league.id),
+        TournamentFollow(user_id=viewer.id, tournament_id=futsal.id),
+        TournamentFollow(user_id=democaptain.id, tournament_id=futsal.id),
+    ])
+    notify(db, viewer.id, "fixture_published", f"Fixtures for {futsal.name} are published.",
+           f"/tournaments/{futsal.id}")
+    for t, played in ((league, matches), (futsal, futsal_matches)):
+        last = max((m for m in played if m.status == MatchStatus.completed and not m.is_bye),
+                   key=lambda m: (m.round, m.position))
+        notify(db, viewer.id, "result_available",
+               f"Result available: {last.home_team.name} {last.home_score}–{last.away_score} "
+               f"{last.away_team.name} ({t.name}).", f"/tournaments/{t.id}")
 
     # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
     db.add(Channel(

@@ -20,13 +20,14 @@ ArenaHub/
 │   │   ├── Gate.tsx            "sign in" / "not allowed" pages
 │   │   └── pages/              Login, Register, PasswordReset, Notifications, MyPlayer, AdminUsers
 │   ├── tournaments/            FEATURE: tournaments, teams, fixtures, results
-│   │   ├── BracketView, FixtureList, StandingsView, StatsView, ResultForm, CricketResultForm, OrganizerPanel, …
+│   │   ├── BracketView, FixtureList, StandingsView, StatsView, ResultForm, CricketResultForm, OrganizerPanel,
+│   │   │   FollowButton, …
 │   │   ├── cricket.ts          overs and innings text for cricket
 │   │   ├── groups.ts           knockout slot names ("Group A winner"), group round labels
 │   │   ├── live/               live scoring: Timeline, ConfirmResult, CricketPad + cricketLive.ts, score helpers,
 │   │   │                       offline event queue
 │   │   └── pages/              TournamentList, TournamentDetail, TournamentForm, TeamForm, MyTeams, ScorerMatches,
-│   │                           ScoreMatch (scorer console), MatchPage (public match page)
+│   │                           ScoreMatch (scorer console), MatchPage (public match page), Following
 │   └── streaming/              FEATURE: live video
 │       ├── Player.tsx, useBroadcast.ts
 │       └── pages/              LiveHub, Watch, Studio, NewChannel
@@ -54,12 +55,13 @@ ArenaHub/
 │   │   │   ├── sports.py       per-sport rules: allowed events, periods, how they score
 │   │   │   ├── stats.py        top scorers and cards from match events
 │   │   │   ├── sessions.py     refresh tokens, password resets
-│   │   │   ├── notifications.py, team_members.py, match_times.py, usernames.py
+│   │   │   ├── notifications.py  who is told: captains, followers (once each); the champion notice
+│   │   │   ├── team_members.py, match_times.py, usernames.py
 │   │   │   ├── rate_limit.py, mailer.py
 │   │   │   └── media.py        MediaMTX control-API client
 │   │   ├── seed.py, demo_users.py   demo data
 │   │   └── migrations.py       startup schema check
-│   ├── alembic/versions/       database migrations 0001 … 0009
+│   ├── alembic/versions/       database migrations 0001 … 0010
 │   └── tests/                  pytest, one file per feature area
 │
 ├── media/mediamtx.yml          media server configuration (development)

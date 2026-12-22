@@ -45,6 +45,8 @@ def test_seed_on_empty_database_is_accepted_at_startup(engine):
     seed.run(engine)
     check_database_revision(engine)
     assert counts(engine) == (17, 5, 1)
+    with engine.connect() as c:  # the viewer follows two tournaments, Demo Captain one
+        assert c.scalar(text("SELECT count(*) FROM tournament_follows")) == 3
 
 
 def test_seed_repairs_database_built_without_migrations(engine):

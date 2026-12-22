@@ -25,7 +25,7 @@ flowchart LR
             RT["Realtime hub<br/>WebSocket topics"]
             M["ORM models<br/>SQLAlchemy"]
         end
-        DB[("PostgreSQL<br/>10 tables")]
+        DB[("PostgreSQL<br/>11 tables")]
         MTX["MediaMTX media server<br/>RTMP · SRT · WebRTC · HLS · recordings"]
         REC[("Recordings<br/>fMP4 files")]
     end

@@ -191,7 +191,8 @@ All endpoints are under `/api/v1`. Live streaming endpoints are in `backend/READ
 | GET | /auth/me | logged in |
 | GET | /users?role= | admin (organizer: scorers only) |
 | PATCH | /users/{id}/role, /users/{id}/active | admin |
-| GET | /tournaments, /tournaments/{id} | anyone (drafts: owner) |
+| GET | /tournaments (`?following=true`: the ones you follow), /tournaments/{id} | anyone (drafts: owner) |
+| PUT / DELETE | /tournaments/{id}/follow (follow / unfollow; tournaments carry `followers` and `following`) | logged in (not drafts) |
 | POST | /tournaments | organizer |
 | PATCH | /tournaments/{id}, /tournaments/{id}/status | owner |
 | DELETE | /tournaments/{id} | owner (draft only) |

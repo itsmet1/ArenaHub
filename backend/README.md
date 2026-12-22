@@ -1,7 +1,7 @@
 # ArenaHub backend
 
 FastAPI app for the whole platform: accounts and roles, tournaments, team registration and review,
-fixtures (knockout brackets, round-robin leagues, and groups followed by a knockout), results, standings, notifications, and live video
+fixtures (knockout brackets, round-robin leagues, and groups followed by a knockout), results, standings, notifications (and following tournaments), and live video
 streaming. All endpoints are under **`/api/v1`**. Design diagrams (ER, use cases, state machines) are in
 [`docs/DESIGN.md`](../docs/DESIGN.md).
 
@@ -52,7 +52,7 @@ Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 | Admin | admin@arenahub.dev |
 | Organizer | organizer@arenahub.dev |
 | Scorer | scorer@arenahub.dev |
-| Viewer | viewer@arenahub.dev |
+| Viewer | viewer@arenahub.dev (follows Campus Cup and Freshers Futsal, with some of their news in the bell) |
 | Team Captain | cs@arenahub.dev (also mech, eee, civil, arts, business, law, medicine, nova, hexa, rift) |
 
 **More accounts for trying features by hand** (fresh captains without teams, players to invite, a second
@@ -65,6 +65,8 @@ part played), **Valorant Campus Open** (esports, registration open, teams awaiti
 (cricket league, 20 overs, two matchdays played with one washed out, so the net run rate table has data),
 **Freshers Futsal** (groups + knockout: 8 teams in 2 groups, two of three matchdays played, semi-finals waiting
 as "Group A winner v Group B runner-up").
+
+Follows: the viewer follows Campus Cup and Freshers Futsal; Demo Captain follows Freshers Futsal.
 
 ### Roles
 
@@ -185,6 +187,31 @@ can change until the fixtures are generated (reset them to redraw).
   redraws the knockout until a knockout match starts; after that group results are refused (409).
   Group matches may be drawn (cricket: no result); knockout matches need a winner.
 
+### Following tournaments
+
+Any signed-in user (any role) can follow a tournament that isn't a draft.
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/api/v1/tournaments/{id}/follow` | follow; following again changes nothing. Drafts: 404 (400 for their organizer) |
+| DELETE | `/api/v1/tournaments/{id}/follow` | unfollow; fine when not following |
+| GET | `/api/v1/tournaments?following=true` | the tournaments you follow (401 signed out) |
+
+Every tournament response carries `followers` (a count, never who) and `following` (for the signed-in user).
+
+Followers get these notifications, as the teams' captains do. Someone who is both gets one copy:
+
+| Type | When |
+|---|---|
+| `fixture_published` | fixtures are generated |
+| `time_changed` | a match's kick-off moves |
+| `match_live` | a match kicks off (not when a finished match is reopened); links to `/matches/{id}` |
+| `result_available` | a result is entered, confirmed or corrected |
+| `knockout_draw` | groups format: the group stage fills the knockout. Captains hear about their own team; other followers get the first round in one notice |
+| `champion` | a final or the last league match crowns a champion, or a correction changes who. Also sent to every approved team's captain |
+
+Registrations, approvals, scorer assignments and "full time" notices stay with the organizer and captains.
+
 ## API: streaming
 
 Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
@@ -243,7 +270,7 @@ Run from `backend/` (Windows: `.venv\Scripts\python`):
 | Situation | Command |
 |---|---|
 | New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
-| Pulled code with new migrations (e.g. `0008_cricket`, `0009_group_stage`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations (e.g. `0009_group_stage`, `0010_follows`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
 | Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
 | Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
 | Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |

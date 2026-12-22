@@ -3,7 +3,7 @@
 A platform for running a campus sports or esports tournament from start to finish: registration, team
 review, fixtures (knockout brackets, leagues, and groups followed by a knockout), live scoring from a phone (including cricket ball by ball),
 results, standings (net run rate for cricket), stats,
-notifications, and live video streaming with a scoreboard overlay that follows the live score.
+notifications (follow a tournament to hear its fixtures, live matches, results and champion), and live video streaming with a scoreboard overlay that follows the live score.
 
 CSE 3422 Software Engineering Laboratory project, United International University.
 
@@ -41,7 +41,7 @@ pnpm dev:media    # MediaMTX     (download the binary into media/ first, see bac
 On Windows use `.venv\Scripts\python` instead of `.venv/bin/python`.
 
 Demo accounts after seeding use the password `arena123`: `admin@arenahub.dev`, `organizer@arenahub.dev`,
-`scorer@arenahub.dev`, `viewer@arenahub.dev`, captains such as `cs@arenahub.dev`. The full list is in the
+`scorer@arenahub.dev`, `viewer@arenahub.dev` (follows two tournaments: see `/following`), captains such as `cs@arenahub.dev`. The full list is in the
 backend README.
 
 ### From a phone

@@ -1,6 +1,6 @@
 # 2. Entity relationship diagram (ERD)
 
-All 10 tables of the ArenaHub database, with every column, key and relationship. Generated from the
+All 11 tables of the ArenaHub database, with every column, key and relationship. Generated from the
 models in `backend/app/models.py` and checked against the real PostgreSQL schema ([schema.sql](schema.sql)).
 
 Notation (crow's foot): `||` exactly one, `o|` zero or one, `o{` zero or many. PK = primary key,
@@ -16,9 +16,11 @@ erDiagram
     USERS ||--o{ CHANNELS : "owns"
     USERS ||--o{ REFRESH_TOKENS : "signs in with"
     USERS ||--o{ PASSWORD_RESET_TOKENS : "resets with"
+    USERS ||--o{ TOURNAMENT_FOLLOWS : "follows"
 
     TOURNAMENTS |o--o{ TEAMS : "registers"
     TOURNAMENTS ||--o{ MATCHES : "schedules"
+    TOURNAMENTS ||--o{ TOURNAMENT_FOLLOWS : "followed through"
     TEAMS |o--o| TOURNAMENTS : "champion of"
 
     TEAMS ||--o{ PLAYERS : "has squad"
@@ -149,6 +151,11 @@ erDiagram
         bool is_read
         timestamptz created_at
     }
+    TOURNAMENT_FOLLOWS {
+        int user_id PK,FK "-> users"
+        int tournament_id PK,FK "-> tournaments"
+        timestamptz created_at
+    }
     CHANNELS {
         int id PK
         varchar(64) slug UK "media path live/{slug}"
@@ -212,6 +219,9 @@ erDiagram
   when the table is requested, not stored.
 - **Streaming.** A channel belongs to its owner and may show one match (`match_id`); its scoreboard
   then follows that match live. `stopped_at` set = the stream was stopped and may not publish.
+- **Following.** `tournament_follows` holds one row per user per tournament they follow (the pair is
+  the key). Followers are sent the tournament's news (fixtures, live matches, results, the champion) as
+  ordinary `notifications`; the row goes with its tournament or user.
 - **Sessions.** Tokens are stored only as hashes. All refresh tokens from one sign-in share a
   `family_id`, so replaying an old token can end the whole session.
 
@@ -231,4 +241,6 @@ erDiagram
     MATCHES ||--o{ MATCH_EVENTS : "timeline"
     USERS ||--o{ CHANNELS : owns
     USERS ||--o{ NOTIFICATIONS : receives
+    USERS ||--o{ TOURNAMENT_FOLLOWS : follows
+    TOURNAMENTS ||--o{ TOURNAMENT_FOLLOWS : "followed through"
 ```
