@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from ..models import Match, MatchStatus, Team, Tournament, TournamentFormat
-from .notifications import notify_team_captains
+from .notifications import notify_followers, notify_team_captains
 
 DEFAULT_GROUPS = 2
 DEFAULT_ADVANCE = 2
@@ -203,6 +203,7 @@ def _announce_draw(db: Session, tournament: Tournament, tables, knockout: list[M
     teams = {t.id: t for t in tournament.teams}
     link = f"/tournaments/{tournament.id}?tab=bracket"
     prefix = "After a corrected group result: " if corrected else ""
+    told: set[int] = set()
     first = {}
     for m in knockout:  # each qualifier's first knockout match (a bye goes straight to the next round)
         for side in (m.home_team_id, m.away_team_id):
@@ -222,7 +223,16 @@ def _announce_draw(db: Session, tournament: Tournament, tables, knockout: list[M
                            f"in the {m.round_name} of {tournament.name}.")
             else:
                 message = f"{prefix}{team.name} finished {_ordinal(i + 1)} in Group {g.label} and are out of {tournament.name}."
-            notify_team_captains(db, [team], "knockout_draw", message, link)
+            told = notify_team_captains(db, [team], "knockout_draw", message, link, skip=told)
+    # Followers (who aren't captains here) get the whole draw in one notice.
+    opening = [m for m in knockout if not m.is_bye and m.home_team_id and m.away_team_id]
+    if opening:
+        first_round = min(m.round for m in opening)
+        ties = [m for m in opening if m.round == first_round]
+        pairs = ", ".join(f"{teams[m.home_team_id].name} v {teams[m.away_team_id].name}" for m in ties)
+        notify_followers(db, tournament, "knockout_draw",
+                         f"{prefix}The knockout of {tournament.name} is set. {ties[0].round_name}: {pairs}.",
+                         link, skip=told)
 
 
 def _ordinal(n: int) -> str:

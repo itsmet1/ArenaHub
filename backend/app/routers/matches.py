@@ -13,7 +13,9 @@ from ..services.cricket import record_cricket_result, result_text
 from ..services.fixtures import record_result
 from ..services.match_times import describe_kickoff, same_kickoff
 from ..services import scoring
-from ..services.notifications import notify, notify_team_captains
+from ..services.notifications import (
+    announce_champion, current_champion, notify, notify_audience, notify_team_captains,
+)
 from ..services.sports import is_cricket
 from .common import is_owner, require_owner
 
@@ -107,8 +109,9 @@ def update_match(
         setattr(m, field, value)
 
     if time_changed and m.scheduled_at:
-        notify_team_captains(db, [m.home_team, m.away_team], "time_changed",
-                             f"{label(m)} is now scheduled for {describe_kickoff(m.scheduled_at)}.", link)
+        notify_audience(db, m.tournament, [m.home_team, m.away_team], "time_changed",
+                        f"{label(m)} ({m.tournament.name}) is now scheduled for "
+                        f"{describe_kickoff(m.scheduled_at)}.", link)
     db.commit()
     return m
 
@@ -120,8 +123,8 @@ def announce_result(db: Session, m: Match, corrected: bool) -> None:
         summary = f"{m.home_team.name} v {m.away_team.name}: {text}"
     else:
         summary = f"{m.home_team.name} {m.home_score}–{m.away_score} {m.away_team.name}"
-    notify_team_captains(
-        db, [m.home_team, m.away_team], "result_available",
+    notify_audience(
+        db, m.tournament, [m.home_team, m.away_team], "result_available",
         f"Result {verb}: {summary} ({m.tournament.name}).",
         f"/tournaments/{m.tournament_id}",
     )
@@ -141,6 +144,7 @@ def enter_result(
     if m.status in (MatchStatus.live, MatchStatus.finished):
         raise HTTPException(409, "This match is being scored live. Finish it and confirm the result instead.")
     was_completed = m.status == MatchStatus.completed
+    champion_before = current_champion(m.tournament)
 
     if is_cricket(m.tournament.sport):
         record_cricket_result(db, m, data)
@@ -150,6 +154,7 @@ def enter_result(
         record_result(db, m, data.home_score, data.away_score, data.winner_team_id)
 
     announce_result(db, m, corrected=was_completed)
+    announce_champion(db, m.tournament, champion_before)
     db.commit()
     db.refresh(m)
     return m
@@ -211,7 +216,11 @@ def start_match(match_id: int, response: Response, db: Session = Depends(get_db)
                 user: User = Depends(get_current_user), if_match: str | None = Header(default=None)):
     """Go live (or reopen a finished match to fix its events)."""
     m = scored_match(db, match_id, user, if_match)
+    kicking_off = m.status == MatchStatus.scheduled  # not when reopening a finished match
     scoring.start(m)
+    if kicking_off:
+        notify_audience(db, m.tournament, [m.home_team, m.away_team], "match_live",
+                        f"Live now: {label(m)} ({m.tournament.name}).", f"/matches/{m.id}")
     db.commit()
     return live_view(m, user, response)
 
@@ -270,6 +279,7 @@ def confirm_match(match_id: int, response: Response, data: ConfirmIn | None = No
     scoring.check_version(m, if_match)
     if m.status != MatchStatus.finished:
         raise HTTPException(409, "Only a finished match can be confirmed")
+    champion_before = current_champion(m.tournament)
     if data and data.no_result:
         if not is_cricket(m.tournament.sport):
             raise HTTPException(400, "Only cricket matches can end with no result")
@@ -278,6 +288,7 @@ def confirm_match(match_id: int, response: Response, data: ConfirmIn | None = No
         record_result(db, m, m.home_score or 0, m.away_score or 0, data.winner_team_id if data else None)
     m.version += 1
     announce_result(db, m, corrected=False)
+    announce_champion(db, m.tournament, champion_before)
     db.commit()
     db.refresh(m)
     return live_view(m, user, response)

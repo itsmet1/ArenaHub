@@ -33,7 +33,7 @@ from ..schemas import (
 from ..security import get_current_user, get_optional_user, require_roles
 from ..services.fixtures import generate_fixtures
 from ..services.groups import is_groups, settings_problem
-from ..services.notifications import approved_teams, notify, notify_team_captains
+from ..services.notifications import approved_teams, notify, notify_audience
 from ..services.standings import compute_standings
 from ..services.sports import is_cricket
 from ..services.stats import compute_stats
@@ -321,8 +321,8 @@ def create_fixtures(
     teams = sorted(approved_teams(t.teams), key=lambda team: team.created_at)
     matches = generate_fixtures(db, t, teams, data.shuffle, data.double_round_robin)
     t.status = TournamentStatus.in_progress
-    notify_team_captains(
-        db, teams, "fixture_published", f"Fixtures for {t.name} are published.", f"/tournaments/{t.id}"
+    notify_audience(
+        db, t, teams, "fixture_published", f"Fixtures for {t.name} are published.", f"/tournaments/{t.id}"
     )
     db.commit()
     return sorted(matches, key=lambda m: (m.round, m.position))
