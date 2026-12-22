@@ -261,6 +261,7 @@ class MatchOut(ORM):
     away_balls: int | None = None
     batted_first_team_id: int | None = None
     no_result: bool = False
+    knockout: bool = False  # needs a winner (a knockout match, also the knockout after groups)
     overs_per_innings: int | None = None  # set only for cricket matches
     result_text: str | None = None  # cricket: "CSE Strikers won by 23 runs", "No result", ...
     live_text: str | None = None  # cricket while live: "Civil Royals need 5 from 9 balls · RRR 3.33"
@@ -272,6 +273,9 @@ class MatchOut(ORM):
         tournament = getattr(data, "tournament", None)  # only when built from a Match row
         if tournament is not None:
             from .services.cricket import live_text, result_text
+            from .services.fixtures import is_knockout_match
+
+            out.knockout = is_knockout_match(data)
             from .services.sports import DEFAULT_OVERS, is_cricket
 
             if is_cricket(tournament.sport):
@@ -412,8 +416,16 @@ class StatLeader(BaseModel):
     value: int
 
 
-class StandingsOut(BaseModel):
+class GroupTable(BaseModel):
+    label: str  # "A"
     table: list[StandingRow]
+    advance: int  # the top this many go through to the knockout
+    complete: bool  # every match of the group is completed
+
+
+class StandingsOut(BaseModel):
+    table: list[StandingRow]  # empty for the groups format: see groups
+    groups: list[GroupTable] = []
     most_wins: StatLeader | None
     best_attack: StatLeader | None
     best_defence: StatLeader | None

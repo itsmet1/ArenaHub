@@ -171,6 +171,38 @@ def generate_fixtures(
 
 
 # ---------- Results ----------
+def is_knockout_match(match: Match) -> bool:
+    """A match that needs a winner: any knockout match, including the knockout after groups."""
+    fmt = match.tournament.format
+    return fmt == TournamentFormat.knockout or (fmt == TournamentFormat.groups and match.group_label is None)
+
+
+def after_table_result(db: Session, match: Match) -> None:
+    """A league or group match was completed (or corrected): finish the league / fill the knockout."""
+    if match.tournament.format == TournamentFormat.groups:
+        from .groups import fill_knockout_if_ready
+
+        fill_knockout_if_ready(db, match.tournament)
+    else:
+        finish_league_if_done(db, match.tournament)
+
+
+def check_result_can_change(db: Session, match: Match) -> None:
+    """Refuse to change a result that later matches already depend on."""
+    if match.status != MatchStatus.completed:
+        return
+    if is_knockout_match(match):
+        if match.next_match_id:
+            nxt = db.get(Match, match.next_match_id)
+            if nxt.status != MatchStatus.scheduled:
+                raise HTTPException(409, "The next round match has already started; can't change this result")
+    elif match.tournament.format == TournamentFormat.groups:
+        from .groups import knockout_started
+
+        if knockout_started(match.tournament):
+            raise HTTPException(409, "The knockout has started; group results can't change any more")
+
+
 def record_result(
     db: Session,
     match: Match,
@@ -184,11 +216,8 @@ def record_result(
     if match.home_team_id is None or match.away_team_id is None:
         raise HTTPException(400, "Both teams must be known before entering a result")
 
-    is_knockout = tournament.format == TournamentFormat.knockout
-    if is_knockout and match.status == MatchStatus.completed and match.next_match_id:
-        nxt = db.get(Match, match.next_match_id)
-        if nxt.status != MatchStatus.scheduled:
-            raise HTTPException(409, "The next round match has already started; can't change this result")
+    is_knockout = is_knockout_match(match)
+    check_result_can_change(db, match)
 
     if home_score > away_score:
         winner = match.home_team_id
@@ -205,6 +234,7 @@ def record_result(
     match.away_score = away_score
     match.winner_team_id = winner
     match.status = MatchStatus.completed
+    match.no_result = False
 
     if is_knockout:
         if match.next_match_id:
@@ -213,7 +243,7 @@ def record_result(
             tournament.champion_team_id = winner
             tournament.status = TournamentStatus.completed
     else:
-        finish_league_if_done(db, tournament)
+        after_table_result(db, match)
 
 
 def finish_league_if_done(db: Session, tournament: Tournament) -> None:

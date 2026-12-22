@@ -337,6 +337,6 @@ def standings(
     t = get_tournament_or_404(db, tournament_id)
     if t.status == TournamentStatus.draft and not is_owner(user, t):
         raise HTTPException(404, "Tournament not found")
-    if t.format != TournamentFormat.league:
-        raise HTTPException(400, "Standings are only for league tournaments; see the bracket")
+    if t.format == TournamentFormat.knockout:
+        raise HTTPException(400, "A knockout has no table; see the bracket")
     return compute_standings(t)

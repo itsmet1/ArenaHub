@@ -244,7 +244,7 @@ function Detail({
               </Empty>
             )
           ) : null}
-          {tab === 'fixtures' ? <FixtureList matches={matches} knockout={knockout} manage={owner} onChange={reload} /> : null}
+          {tab === 'fixtures' ? <FixtureList matches={matches} manage={owner} onChange={reload} /> : null}
           {tab === 'bracket' ? (
             matches.length ? (
               <BracketView matches={matches} champion={champion} />

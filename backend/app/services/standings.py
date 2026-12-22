@@ -3,9 +3,10 @@
 Only completed matches count. Football and most sports rank by points, then goal (score)
 difference, then goals scored. Cricket ranks by points, then net run rate (services/nrr.py), then
 wins; a match with no result gives both sides the tie points and stays out of net run rate.
+The groups format has one table per group, from that group's matches.
 """
-from ..models import Match, MatchStatus, TeamStatus, Tournament
-from ..schemas import StandingRow, StandingsOut, StatLeader
+from ..models import Match, MatchStatus, TeamStatus, Tournament, TournamentFormat
+from ..schemas import GroupTable, StandingRow, StandingsOut, StatLeader
 from .nrr import BALLS_PER_OVER, Innings, RunRate
 from .sports import DEFAULT_OVERS, is_cricket
 
@@ -19,19 +20,16 @@ def innings_of(m: Match) -> tuple[Innings, Innings] | None:
     return Innings(hr, hw, hb), Innings(ar, aw, ab)
 
 
-def compute_standings(tournament: Tournament) -> StandingsOut:
+def rank(tournament: Tournament, teams: list, matches: list[Match]) -> list[StandingRow]:
+    """The table for these teams from these matches (only completed ones count)."""
     cricket = is_cricket(tournament.sport)
     quota = (tournament.overs_per_innings or DEFAULT_OVERS) * BALLS_PER_OVER
-    rows = {
-        t.id: StandingRow(team_id=t.id, team_name=t.name)
-        for t in tournament.teams
-        if t.status == TeamStatus.approved
-    }
+    rows = {t.id: StandingRow(team_id=t.id, team_name=t.name) for t in teams}
     rates = {team_id: RunRate() for team_id in rows}
-    real_matches = [m for m in tournament.matches if not m.is_bye]
-    played = [m for m in real_matches if m.status == MatchStatus.completed]
 
-    for m in played:
+    for m in matches:
+        if m.is_bye or m.status != MatchStatus.completed:
+            continue
         home, away = rows.get(m.home_team_id), rows.get(m.away_team_id)
         if home is None or away is None:
             continue
@@ -79,10 +77,40 @@ def compute_standings(tournament: Tournament) -> StandingsOut:
         # Points, goal difference, goals scored, then name
         def order(r: StandingRow):
             return (-r.points, -r.goal_difference, -r.goals_for, r.team_name.lower())
-    table = sorted(rows.values(), key=order)
+    return sorted(rows.values(), key=order)
+
+
+def group_tables(tournament: Tournament) -> list[GroupTable]:
+    """One table per group, in group order (groups format)."""
+    approved = [t for t in tournament.teams if t.status == TeamStatus.approved and t.group_label]
+    labels = sorted({t.group_label for t in approved})
+    tables = []
+    for label in labels:
+        matches = [m for m in tournament.matches if m.group_label == label]
+        tables.append(GroupTable(
+            label=label,
+            table=rank(tournament, [t for t in approved if t.group_label == label], matches),
+            advance=tournament.advance_per_group or 0,
+            complete=all(m.status == MatchStatus.completed for m in matches),
+        ))
+    return tables
+
+
+def compute_standings(tournament: Tournament) -> StandingsOut:
+    if tournament.format == TournamentFormat.groups:
+        groups = group_tables(tournament)
+        table: list[StandingRow] = []
+        rows = [row for g in groups for row in g.table]
+        counted = [m for m in tournament.matches if m.group_label and not m.is_bye]
+    else:
+        groups = []
+        teams = [t for t in tournament.teams if t.status == TeamStatus.approved]
+        table = rank(tournament, teams, tournament.matches)
+        rows = table
+        counted = [m for m in tournament.matches if not m.is_bye]
 
     def leader(key, reverse=True):
-        candidates = [r for r in table if r.played > r.no_result]
+        candidates = [r for r in rows if r.played > r.no_result]
         if not candidates:
             return None
         best = sorted(candidates, key=key, reverse=reverse)[0]
@@ -90,10 +118,11 @@ def compute_standings(tournament: Tournament) -> StandingsOut:
 
     return StandingsOut(
         table=table,
+        groups=groups,
         most_wins=leader(lambda r: r.won),
         best_attack=leader(lambda r: r.goals_for),
         best_defence=leader(lambda r: r.goals_against, reverse=False),
-        matches_played=len(played),
-        matches_total=len(real_matches),
-        cricket=cricket,
+        matches_played=sum(1 for m in counted if m.status == MatchStatus.completed),
+        matches_total=len(counted),
+        cricket=is_cricket(tournament.sport),
     )

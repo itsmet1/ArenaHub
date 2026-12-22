@@ -78,7 +78,7 @@ export function MatchPage() {
         {m.can_confirm && m.status === 'finished' ? (
           <ConfirmResult
             match={m}
-            knockout={m.tournament_format === 'knockout'}
+            knockout={m.knockout}
             streams={streams}
             onDone={() => {
               void refresh()
@@ -125,7 +125,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
   const done = m.status === 'completed'
   const cricket = isCricketMatch(m)
   const over = cricket && m.status === 'live' ? cricketState(m, [], 'home').over : []
-  const knockoutDraw = done && m.tournament_format === 'knockout' && m.home_score === m.away_score
+  const knockoutDraw = done && m.knockout && m.home_score === m.away_score
   const showClock = m.status === 'live' && m.rules?.uses_clock && seconds !== null && (m.clock_running || seconds > 0)
 
   const team = (side: 'home' | 'away') => {

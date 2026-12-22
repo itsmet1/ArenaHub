@@ -396,6 +396,8 @@ export type Match = {
   away_balls: number | null
   batted_first_team_id: number | null
   no_result: boolean
+  /** Needs a winner: a knockout match, including the knockout after the groups. */
+  knockout: boolean
   /** Set only for cricket matches: the tournament's overs per innings. */
   overs_per_innings: number | null
   /** Cricket, once completed: "CSE Strikers won by 23 runs", "Match tied", "No result". */
@@ -521,8 +523,13 @@ export type TeamCards = { team_id: number; team_name: string; yellow: number; re
 /** Top scorers and cards from live-scoring events. score_unit null: no live scoring for the sport. */
 export type TournamentStats = { score_unit: string | null; top_scorers: PlayerStat[]; cards: TeamCards[]; matches_with_events: number }
 
+/** Groups format: one table per group; the top `advance` go through to the knockout. */
+export type GroupTable = { label: string; table: StandingRow[]; advance: number; complete: boolean }
+
 export type Standings = {
+  /** Empty for the groups format: see groups. */
   table: StandingRow[]
+  groups: GroupTable[]
   most_wins: StatLeader | null
   best_attack: StatLeader | null
   best_defence: StatLeader | null

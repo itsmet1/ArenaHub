@@ -77,7 +77,6 @@ function ScheduleForm({ match, scorers, onSaved }: { match: Match; scorers: User
 
 function MatchRow({
   m,
-  knockout,
   manage,
   open,
   onToggle,
@@ -86,7 +85,6 @@ function MatchRow({
   streams,
 }: {
   m: Match
-  knockout: boolean
   manage: boolean
   open: boolean
   onToggle: () => void
@@ -100,6 +98,7 @@ function MatchRow({
   const homeWon = done && m.winner_team_id != null && m.winner_team_id === m.home_team?.id
   const awayWon = done && m.winner_team_id != null && m.winner_team_id === m.away_team?.id
   const cricket = isCricketMatch(m)
+  const knockout = m.knockout
   const penalties = done && knockout && !cricket && m.home_score === m.away_score
   const ready = Boolean(m.home_team && m.away_team)
   const inPlay = m.status === 'live' || m.status === 'finished'
@@ -208,12 +207,10 @@ const NO_STREAMS: Channel[] = []
 /** Fixtures grouped by round. The organizer can schedule, assign scorers and enter results. */
 export function FixtureList({
   matches,
-  knockout,
   manage,
   onChange,
 }: {
   matches: Match[]
-  knockout: boolean
   manage: boolean
   onChange: () => void
 }) {
@@ -266,7 +263,6 @@ export function FixtureList({
                     <MatchRow
                       key={m.id}
                       m={m}
-                      knockout={knockout}
                       manage={manage}
                       open={open === m.id}
                       onToggle={() => setOpen(open === m.id ? null : m.id)}

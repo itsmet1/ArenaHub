@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, CalendarClock, MapPin, Pencil, Radio } from 'lucide-react'
-import { can, matchesApi, tournamentsApi, type AssignedMatch, type Format } from '@/lib/api'
+import { can, matchesApi, type AssignedMatch } from '@/lib/api'
 import { RequireUser } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatWhen, useLoad } from '@/app/kit'
 import { Btn, ErrorBar, Page } from '@/app/ui'
@@ -19,15 +19,10 @@ export function ScorerMatches() {
   )
 }
 
-type Data = { matches: AssignedMatch[]; formats: Map<number, Format> }
+type Data = { matches: AssignedMatch[] }
 
 function Console() {
-  const { data, error, reload } = useLoad<Data>(async () => {
-    const matches = await matchesApi.assigned()
-    const ids = [...new Set(matches.map((m) => m.tournament_id))]
-    const ts = await Promise.all(ids.map((id) => tournamentsApi.get(id)))
-    return { matches, formats: new Map(ts.map((t) => [t.id, t.format])) }
-  }, [])
+  const { data, error, reload } = useLoad<Data>(async () => ({ matches: await matchesApi.assigned() }), [])
 
   const todo = data?.matches.filter((m) => m.status !== 'completed') ?? []
   const done = data?.matches.filter((m) => m.status === 'completed') ?? []
@@ -59,7 +54,7 @@ function Console() {
               {todo.length ? (
                 <ul className="grid gap-4 xl:grid-cols-2">
                   {todo.map((m) => (
-                    <MatchCard key={m.id} m={m} knockout={data.formats.get(m.tournament_id) === 'knockout'} onSaved={reload} />
+                    <MatchCard key={m.id} m={m} knockout={m.knockout} onSaved={reload} />
                   ))}
                 </ul>
               ) : (
@@ -71,7 +66,7 @@ function Console() {
                 <h2 className="display border-b-2 border-foreground pb-2 text-4xl">Already scored</h2>
                 <ul className="grid gap-4 xl:grid-cols-2">
                   {done.map((m) => (
-                    <MatchCard key={m.id} m={m} knockout={data.formats.get(m.tournament_id) === 'knockout'} onSaved={reload} />
+                    <MatchCard key={m.id} m={m} knockout={m.knockout} onSaved={reload} />
                   ))}
                 </ul>
               </section>

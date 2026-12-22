@@ -8,9 +8,9 @@ then needs the super-over winner). An abandoned league match is "no result".
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..models import Match, MatchStatus, TournamentFormat
+from ..models import Match, MatchStatus
 from ..schemas import ResultIn
-from .fixtures import finish_league_if_done, record_result
+from .fixtures import after_table_result, check_result_can_change, is_knockout_match, record_result
 from .nrr import ALL_OUT, BALLS_PER_OVER, balls_from_overs, overs_from_balls
 from .sports import DEFAULT_OVERS, INNINGS_BREAK, PERIOD, SECOND_INNINGS, SportRules
 
@@ -21,16 +21,16 @@ def quota_balls(match: Match) -> int:
 
 def record_cricket_result(db: Session, match: Match, data: ResultIn) -> None:
     """Validate and store a scorecard (or a no result), then advance the bracket / table."""
-    tournament = match.tournament
     if match.is_bye:
         raise HTTPException(400, "A bye has no result to enter")
     if match.home_team_id is None or match.away_team_id is None:
         raise HTTPException(400, "Both teams must be known before entering a result")
 
     if data.no_result:
-        if tournament.format == TournamentFormat.knockout:
+        if is_knockout_match(match):
             raise HTTPException(400, "A knockout match needs a winner: replay it, or enter the "
                                      "result that decided it (e.g. a super over)")
+        check_result_can_change(db, match)
         match.home_score = match.away_score = None
         match.home_wickets = match.away_wickets = None
         match.home_balls = match.away_balls = None
@@ -38,7 +38,7 @@ def record_cricket_result(db: Session, match: Match, data: ResultIn) -> None:
         match.winner_team_id = None
         match.no_result = True
         match.status = MatchStatus.completed
-        finish_league_if_done(db, tournament)
+        after_table_result(db, match)
         return
 
     missing = [label for label, v in (

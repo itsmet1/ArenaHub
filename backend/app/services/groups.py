@@ -18,7 +18,8 @@ import math
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from ..models import Match, Team, Tournament, TournamentFormat
+from ..models import Match, MatchStatus, Team, Tournament, TournamentFormat
+from .notifications import notify_team_captains
 
 DEFAULT_GROUPS = 2
 DEFAULT_ADVANCE = 2
@@ -160,3 +161,69 @@ def generate_groups(db: Session, tournament: Tournament, teams: list[Team], doub
     for m in knockout:
         m.venue = tournament.venue
     return created + knockout
+
+
+# ---------- From the groups into the knockout ----------
+def knockout_started(tournament: Tournament) -> bool:
+    return any(m.group_label is None and not m.is_bye and m.status != MatchStatus.scheduled
+               for m in tournament.matches)
+
+
+def fill_knockout_if_ready(db: Session, tournament: Tournament) -> None:
+    """Once every group match is completed, put the qualifiers into the knockout slots.
+
+    Runs again after a corrected group result (the knockout can't have started: see
+    fixtures.check_result_can_change), so the slots always follow the final tables.
+    """
+    from .fixtures import _move_winner_forward
+    from .standings import group_tables
+
+    db.flush()
+    group_matches = [m for m in tournament.matches if m.group_label]
+    if not group_matches or any(m.status != MatchStatus.completed for m in group_matches):
+        return
+    tables = group_tables(tournament)
+    place = {f"{g.label}{i + 1}": row.team_id for g in tables for i, row in enumerate(g.table)}
+    knockout = sorted((m for m in tournament.matches if m.group_label is None), key=lambda m: (m.round, m.position))
+    before = {m.id: (m.home_team_id, m.away_team_id) for m in knockout}
+    for m in knockout:
+        if m.home_from:
+            m.home_team_id = place.get(m.home_from)
+        if m.away_from:
+            m.away_team_id = place.get(m.away_from)
+        if m.is_bye:
+            m.winner_team_id = m.home_team_id or m.away_team_id
+            _move_winner_forward(db, m)
+    if all(before[m.id] == (m.home_team_id, m.away_team_id) for m in knockout):
+        return  # a correction that didn't change who goes through
+    _announce_draw(db, tournament, tables, knockout, corrected=any(any(v) for v in before.values()))
+
+
+def _announce_draw(db: Session, tournament: Tournament, tables, knockout: list[Match], corrected: bool) -> None:
+    teams = {t.id: t for t in tournament.teams}
+    link = f"/tournaments/{tournament.id}?tab=bracket"
+    prefix = "After a corrected group result: " if corrected else ""
+    first = {}
+    for m in knockout:  # each qualifier's first knockout match (a bye goes straight to the next round)
+        for side in (m.home_team_id, m.away_team_id):
+            if side and side not in first and not m.is_bye:
+                first[side] = m
+    for g in tables:
+        for i, row in enumerate(g.table):
+            team = teams.get(row.team_id)
+            code = f"{g.label}{i + 1}"
+            if i < g.advance:
+                m = first.get(row.team_id)
+                if m is None:
+                    continue
+                opponent_id = m.away_team_id if m.home_team_id == row.team_id else m.home_team_id
+                opponent = teams[opponent_id].name if opponent_id else "a team still to be decided"
+                message = (f"{prefix}{team.name} went through as {slot_name(code)} and play {opponent} "
+                           f"in the {m.round_name} of {tournament.name}.")
+            else:
+                message = f"{prefix}{team.name} finished {_ordinal(i + 1)} in Group {g.label} and are out of {tournament.name}."
+            notify_team_captains(db, [team], "knockout_draw", message, link)
+
+
+def _ordinal(n: int) -> str:
+    return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
