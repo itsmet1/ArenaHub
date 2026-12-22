@@ -28,7 +28,7 @@ def pg_engine():
     return create_engine(PG_URL)
 
 
-# Demo data: 17 users (incl. Demo Captain and Demo Player), 4 tournaments, 1 streaming channel.
+# Demo data: 17 users (incl. Demo Captain and Demo Player), 5 tournaments, 1 streaming channel.
 def counts(engine):
     with engine.connect() as c:
         return tuple(c.scalar(select(func.count()).select_from(m)) for m in (User, Tournament, Channel))
@@ -44,7 +44,7 @@ def engine(request, tmp_path):
 def test_seed_on_empty_database_is_accepted_at_startup(engine):
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 4, 1)
+    assert counts(engine) == (17, 5, 1)
 
 
 def test_seed_repairs_database_built_without_migrations(engine):
@@ -56,14 +56,14 @@ def test_seed_repairs_database_built_without_migrations(engine):
         check_database_revision(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 4, 1)
+    assert counts(engine) == (17, 5, 1)
 
 
 def test_seed_is_repeatable(engine):
     seed.run(engine)
     seed.run(engine)
     check_database_revision(engine)
-    assert counts(engine) == (17, 4, 1)
+    assert counts(engine) == (17, 5, 1)
 
 
 def test_downgrade_then_upgrade_round_trips(engine):

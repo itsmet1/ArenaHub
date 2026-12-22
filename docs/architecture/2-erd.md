@@ -50,7 +50,7 @@ erDiagram
         varchar(150) name
         varchar(50) sport "football, cricket, valorant ..."
         varchar(20) category "sports | esports"
-        enum format "knockout | league"
+        enum format "knockout | league | groups"
         enum status "draft | registration_open | registration_closed | in_progress | completed"
         varchar(20) start_date "nullable"
         varchar(20) end_date "nullable"
@@ -63,6 +63,8 @@ erDiagram
         int points_draw
         int points_loss
         int overs_per_innings "cricket only, nullable"
+        int group_count "groups format, nullable"
+        int advance_per_group "groups format, nullable"
         int organizer_id FK "-> users"
         int champion_team_id FK "-> teams, nullable"
         timestamptz created_at
@@ -75,6 +77,7 @@ erDiagram
         int captain_id FK "-> users"
         enum status "pending | approved | rejected | changes_requested"
         text review_note "nullable"
+        varchar(2) group_label "groups format: A, B ..."
         timestamptz created_at
     }
     PLAYERS {
@@ -116,6 +119,9 @@ erDiagram
         int away_balls "cricket legal balls, nullable"
         int batted_first_team_id FK "-> teams, cricket, nullable"
         bool no_result "cricket league: abandoned"
+        varchar(2) group_label "group match; NULL = knockout"
+        varchar(3) home_from "empty knockout slot, e.g. A1"
+        varchar(3) away_from "e.g. B2 = Group B runner-up"
     }
     MATCH_EVENTS {
         int id PK
@@ -198,6 +204,9 @@ erDiagram
 - **Live scoring.** `match_events` is the match timeline and is append-only: undo sets `voided_at`.
   `matches.home_score`/`away_score` are recomputed from the events that are not voided, and
   `matches.version` goes up with every change so two scorers can't overwrite each other.
+- **Groups + knockout.** No separate stage table: a team's and a match's `group_label` say which group
+  they're in, knockout matches have none, and `home_from`/`away_from` say which group place fills an empty
+  knockout slot ("A1" = Group A winner). Group tables are computed, not stored.
 - **Cricket.** Runs go in `home_score`/`away_score`; wickets, legal balls and who batted first sit
   beside them, and the quota is `tournaments.overs_per_innings`. Net run rate is computed from these
   when the table is requested, not stored.

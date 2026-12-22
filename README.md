@@ -1,7 +1,7 @@
 # ArenaHub
 
 A platform for running a campus sports or esports tournament from start to finish: registration, team
-review, fixtures (knockout brackets and leagues), live scoring from a phone (including cricket ball by ball),
+review, fixtures (knockout brackets, leagues, and groups followed by a knockout), live scoring from a phone (including cricket ball by ball),
 results, standings (net run rate for cricket), stats,
 notifications, and live video streaming with a scoreboard overlay that follows the live score.
 

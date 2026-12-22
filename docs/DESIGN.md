@@ -32,7 +32,7 @@ erDiagram
         string name
         string sport
         string category "sports|esports"
-        enum format "knockout|league"
+        enum format "knockout|league|groups"
         enum status
         int max_teams
         int min_squad
@@ -166,6 +166,16 @@ sequenceDiagram
 **Table order.** Teams are ranked by points, then goal difference, then goals scored, then name.
 Cricket tables are ranked by points, then net run rate, then wins, then name.
 
+**Groups, then a knockout.** Teams are dealt into G groups in a snake (A B C D, then D C B A), in
+registration order or shuffled, so the first-registered (or luckiest) teams are spread across groups.
+Each group plays a round robin (circle method); matchday N holds every group's Nth round. The knockout is
+created at the same time with labelled empty slots ("A1" = Group A winner). Placement: qualifiers are
+seeded by finishing place, then group (A1, B1, …, A2, B2, …), so winners take the top seeds and any byes;
+each later place is then arranged (trying every order, which is cheap for at most 8 groups) so that teams
+from one group meet as late as possible: never in the first knockout round, and with two going through only
+in the final. When the last group match is completed, each group's table fills the slots. Code:
+`backend/app/services/groups.py`.
+
 **Net run rate (cricket).** NRR = runs scored ÷ overs faced − runs conceded ÷ overs bowled, over all
 completed matches. Overs are counted in balls (18.3 overs = 111 balls = 18.5 overs), so the division is
 exact. A side bowled out counts as having faced its full quota (e.g. 20 overs). No-result matches, and
@@ -186,8 +196,8 @@ All endpoints are under `/api/v1`. Live streaming endpoints are in `backend/READ
 | PATCH | /tournaments/{id}, /tournaments/{id}/status | owner |
 | DELETE | /tournaments/{id} | owner (draft only) |
 | GET / POST | /tournaments/{id}/teams | anyone / captain |
-| POST / DELETE | /tournaments/{id}/fixtures | owner |
-| GET | /tournaments/{id}/matches, /tournaments/{id}/standings | anyone |
+| POST / DELETE | /tournaments/{id}/fixtures (knockout, league, or groups + knockout bracket) | owner |
+| GET | /tournaments/{id}/matches, /tournaments/{id}/standings (one table per group for the groups format) | anyone |
 | GET | /teams/mine | captain |
 | GET / PUT / DELETE | /teams/{id} | visible / captain / captain or owner |
 | POST | /teams/{id}/review | owner |

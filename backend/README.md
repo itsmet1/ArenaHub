@@ -1,7 +1,7 @@
 # ArenaHub backend
 
 FastAPI app for the whole platform: accounts and roles, tournaments, team registration and review,
-fixtures (knockout brackets and round-robin leagues), results, standings, notifications, and live video
+fixtures (knockout brackets, round-robin leagues, and groups followed by a knockout), results, standings, notifications, and live video
 streaming. All endpoints are under **`/api/v1`**. Design diagrams (ER, use cases, state machines) are in
 [`docs/DESIGN.md`](../docs/DESIGN.md).
 
@@ -62,7 +62,9 @@ accounts that already exist, and can be run on a database you're using. Same pas
 
 Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cup** (knockout, quarter-finals
 part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval), **Winter T20**
-(cricket league, 20 overs, two matchdays played with one washed out, so the net run rate table has data).
+(cricket league, 20 overs, two matchdays played with one washed out, so the net run rate table has data),
+**Freshers Futsal** (groups + knockout: 8 teams in 2 groups, two of three matchdays played, semi-finals waiting
+as "Group A winner v Group B runner-up").
 
 ### Roles
 
@@ -162,6 +164,27 @@ result 1, loss 0. There is no DLS.
 - **Stream overlay:** a linked channel's scoreboard adds `home_wickets`, `away_wickets` and `note` (the live
   or result line); `clock` shows the overs.
 
+### Groups + knockout
+
+Format `groups`: `group_count` (2–8, default 2) and `advance_per_group` (1–4, default 2) are set when the
+tournament is created; the team limit must hold at least `group_count × (advance_per_group + 1)` teams. Both
+can change until the fixtures are generated (reset them to redraw).
+
+- **Draw** (`POST /tournaments/{id}/fixtures`, `shuffle` and `double_round_robin` as for leagues): teams are
+  dealt into groups in a snake (A B, then B A) and each group plays a round robin; matchday N holds every
+  group's Nth round. The knockout bracket is created at the same time, with empty slots labelled by where
+  they are filled from (`home_from` / `away_from`: `A1` = Group A winner, `B2` = Group B runner-up).
+  Winners take the top seeds and any byes; teams from one group never meet in the first knockout round, and
+  with two going through only in the final (A1 v B2, B1 v A2).
+- **Responses:** teams carry `group_label`; matches carry `group_label` (null for knockout matches),
+  `home_from`, `away_from` and `knockout` (true when the match needs a winner).
+- **Standings** return `groups: [{label, table, advance, complete}]` (and an empty `table`), ranked as a
+  league (cricket: net run rate). Played/total counts group matches only.
+- **Into the knockout:** when the last group match is completed, the qualifiers fill their slots and the
+  captains get a `knockout_draw` notification (through, and who they play, or out). A corrected group result
+  redraws the knockout until a knockout match starts; after that group results are refused (409).
+  Group matches may be drawn (cricket: no result); knockout matches need a winner.
+
 ## API: streaming
 
 Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
@@ -220,7 +243,7 @@ Run from `backend/` (Windows: `.venv\Scripts\python`):
 | Situation | Command |
 |---|---|
 | New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
-| Pulled code with new migrations (e.g. `0007_channel_stop` from Sprint 4, `0008_cricket`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations (e.g. `0008_cricket`, `0009_group_stage`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
 | Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
 | Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
 | Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |

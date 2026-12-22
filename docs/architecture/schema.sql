@@ -1,7 +1,7 @@
 -- ArenaHub database schema (PostgreSQL 17)
 --
 -- Generated, not hand-written: an empty PostgreSQL database was built by running every Alembic
--- migration (backend/alembic/versions, 0001_baseline ... 0008_cricket) and then exported with
+-- migration (backend/alembic/versions, 0001_baseline ... 0009_group_stage) and then exported with
 --   pg_dump --schema-only --no-owner --no-privileges
 -- so this is exactly the schema the application runs on. To rebuild a database, run the migrations
 -- (cd backend && .venv/bin/alembic upgrade head) rather than this file.
@@ -41,7 +41,8 @@ CREATE TYPE public.teamstatus AS ENUM (
 
 CREATE TYPE public.tournamentformat AS ENUM (
     'knockout',
-    'league'
+    'league',
+    'groups'
 );
 
 -- Name: tournamentstatus; Type: TYPE
@@ -159,7 +160,10 @@ CREATE TABLE public.matches (
     home_balls integer,
     away_balls integer,
     batted_first_team_id integer,
-    no_result boolean DEFAULT false NOT NULL
+    no_result boolean DEFAULT false NOT NULL,
+    group_label character varying(2),
+    home_from character varying(3),
+    away_from character varying(3)
 );
 
 -- Name: matches_id_seq; Type: SEQUENCE
@@ -280,7 +284,8 @@ CREATE TABLE public.teams (
     status public.teamstatus NOT NULL,
     review_note text,
     created_at timestamp with time zone NOT NULL,
-    source_team_id integer
+    source_team_id integer,
+    group_label character varying(2)
 );
 
 -- Name: teams_id_seq; Type: SEQUENCE
@@ -317,7 +322,9 @@ CREATE TABLE public.tournaments (
     organizer_id integer NOT NULL,
     champion_team_id integer,
     created_at timestamp with time zone NOT NULL,
-    overs_per_innings integer
+    overs_per_innings integer,
+    group_count integer,
+    advance_per_group integer
 );
 
 -- Name: tournaments_id_seq; Type: SEQUENCE

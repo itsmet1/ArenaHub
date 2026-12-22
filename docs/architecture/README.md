@@ -21,7 +21,7 @@ code and the real PostgreSQL schema, not drawn separately.
   server for live video. One HTTPS origin; live updates over WebSockets.
 - **Database:** 10 tables: `users`, `tournaments`, `teams`, `players`, `matches`, `match_events`,
   `notifications`, `channels`, `refresh_tokens`, `password_reset_tokens`. Third normal form; schema
-  versioned with 8 Alembic migrations.
+  versioned with 9 Alembic migrations.
 - **Repository:** one repository with separate frontend (`src/`), backend (`backend/`), media
   configuration (`media/`), tests (`backend/tests/`, `e2e/`) and documentation (`docs/`).
 

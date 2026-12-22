@@ -209,6 +209,34 @@ def run(engine: Engine | None = None):
     for m in t20_matches[len(cards):]:
         m.scheduled_at = f"2027-01-{8 + m.round * 2:02d}T{'14' if m.position % 2 else '10'}:00+06:00"
 
+    # 5) Groups + knockout: Freshers Futsal — 8 teams in 2 groups, two matchdays of three played;
+    # the semi-finals wait as "Group A winner v Group B runner-up" until the groups finish.
+    futsal = Tournament(
+        name="Freshers Futsal", sport="football", category="sports", format=TournamentFormat.groups,
+        status=TournamentStatus.registration_closed, start_date="2027-02-01", end_date="2027-02-12",
+        venue="UIU Indoor Court", max_teams=8, min_squad=5, max_squad=10, organizer_id=organizer.id,
+        rules="5-a-side, 2 x 15 minutes. Two groups of four; the top two of each reach the semi-finals. "
+              "Group ties: points, goal difference, goals scored. Knockout draws go to penalties.",
+        group_count=2, advance_per_group=2,
+    )
+    db.add(futsal)
+    db.flush()
+    futsal_teams = []
+    for i, (name, slug) in enumerate(DEPARTMENTS):
+        t = Team(tournament=futsal, name=f"{name} Fives", captain_id=captains[slug].id,
+                 status=TeamStatus.approved, players=squad(6, i * 2))
+        db.add(t)
+        futsal_teams.append(t)
+    db.flush()
+    futsal_matches = sorted(generate_fixtures(db, futsal, futsal_teams, shuffle=False, double=False),
+                            key=lambda m: (m.round, m.position))
+    futsal.status = TournamentStatus.in_progress
+    group_scores = [(3, 1), (2, 2), (1, 0), (0, 2), (4, 2), (1, 1), (0, 1), (2, 3)]  # matchdays 1 and 2
+    for m in futsal_matches:
+        m.scheduled_at = f"2027-02-{m.round * 2 - 1:02d}T{15 + m.position}:00+06:00"
+    for m, (home, away) in zip([m for m in futsal_matches if m.group_label], group_scores):
+        record_result(db, m, home, away, None)
+
     # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
     db.add(Channel(
         slug="campus-cup-live", title="Campus Cup · Live", sport="football",

@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1–5 are done, including cricket (live ball by ball and net run rate); Sprint 6 (hardening and release) is next.
+Sprints 1–5 are done, including cricket (live ball by ball and net run rate) and groups followed by a knockout; Sprint 6 (hardening and release) is next.
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -25,7 +25,8 @@ How to run everything: [`README.md`](../README.md).
 | Tests: pytest (SQLite + PostgreSQL), Playwright e2e, GitHub Actions CI | ✅ Done |
 | Live scoring events (goals, cards, timeline), scorer console with offline queue, match page, overlay driven by events, confirm & stop stream, tournament stats | ✅ Done (Sprint 4) |
 | Cricket: overs per innings, scorecard results, net run rate table, live ball-by-ball scoring, overlay | ✅ Done (Sprint 5) |
-| Group stage, follow tournaments, moderation & audit log | ⏳ Not started |
+| Groups + knockout: snake draw, group tables, bracket filled from the groups | ✅ Done (Sprint 5) |
+| Follow tournaments, moderation & audit log | ⏳ Not started |
 | Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
 
 ---
@@ -260,6 +261,13 @@ draft → registration_open → registration_closed → in_progress → complete
 1. Snake-distribute seeded teams into G groups; round robin per group.
 2. Top K per group advance; cross-pairing (A1 vs B2, B1 vs A2).
 3. Knockout stage matches are created with empty slots and filled when groups finish.
+
+> **As built.** Format `groups` with `group_count` and `advance_per_group` on the tournament (no separate
+> `stages` table: a match's `group_label` is NULL in the knockout, and `home_from`/`away_from` hold slot codes
+> like "A1"). Snake draw in registration order or shuffled; byes go to group winners in group order (the
+> bracket is drawn before anyone knows which winner is "best"). Same-group teams never meet in the first
+> knockout round; with two going through, only in the final. Group results can be corrected until a
+> knockout match starts. Code: `services/groups.py`.
 
 **Scheduling helper**: given start date, match duration, daily window and venues, assign `scheduled_at`/`venue` greedily ensuring no team plays twice in overlapping slots. Organizer can drag-reschedule afterwards (fires `time_changed` notifications).
 
@@ -519,7 +527,7 @@ Each sprint = 2 weeks, ends with a demo.
 **Demo**: Workflow steps 1–3 end to end.
 
 ### Sprint 3 (Weeks 5–6) — Fixtures, Bracket, Standings
-- [x] `matches` model; knockout (with byes) and league (single/double round robin) generators + tests. Group stage: not done
+- [x] `matches` model; knockout (with byes) and league (single/double round robin) generators + tests. Groups + knockout added in Sprint 5
 - [x] Kick-off times with time zones, venue, reschedule UI, publish fixtures
 - [x] Fixture list, bracket view, standings view
 - [x] Standings service + tie-breakers

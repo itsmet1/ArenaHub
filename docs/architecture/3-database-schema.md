@@ -32,7 +32,7 @@ Everyone who signs in. The role decides what they may do.
 | name | varchar(150) | no | | |
 | sport | varchar(50) | no | | football, cricket, valorant, … |
 | category | varchar(20) | no | default `sports` | sports or esports |
-| format | enum `tournamentformat` | no | | knockout or league |
+| format | enum `tournamentformat` | no | | knockout, league, or groups (groups, then a knockout) |
 | status | enum `tournamentstatus` | no | default `draft` | see lifecycle below |
 | start_date, end_date | varchar(20) | yes | | ISO date |
 | venue | varchar(150) | yes | | |
@@ -41,6 +41,7 @@ Everyone who signs in. The role decides what they may do.
 | rules | text | yes | | |
 | points_win, points_draw, points_loss | integer | no | default 3, 1, 0 | league table points (cricket: 2, 1, 0 set by the API) |
 | overs_per_innings | integer | yes | | cricket only (1–50, API default 20); NULL for other sports |
+| group_count, advance_per_group | integer | yes | | groups format only (2–8 groups, 1–4 go through from each; API defaults 2 and 2) |
 | organizer_id | integer | no | FK → users.id | owner |
 | champion_team_id | integer | yes | FK → teams.id | set when a knockout final is decided |
 | created_at | timestamptz | no | now | |
@@ -58,6 +59,7 @@ Holds both **reusable teams** (`tournament_id` NULL, built once by a captain) an
 | captain_id | integer | no | FK → users.id | |
 | status | enum `teamstatus` | no | default `pending` | organizer's review decision |
 | review_note | text | yes | | message to the captain |
+| group_label | varchar(2) | yes | | groups format: the group the team was drawn into ("A", "B", …) |
 | created_at | timestamptz | no | now | |
 
 ### players
@@ -74,7 +76,9 @@ Squad members of a team.
 | member_status | varchar(20) | no | default `accepted` | pending, accepted, declined (invitation answer) |
 
 ### matches
-Fixtures for both formats. In knockouts the bracket is a linked list via `next_match_id`.
+Fixtures for every format. In knockouts the bracket is a linked list via `next_match_id`. In the groups format,
+group matches carry their `group_label`; knockout matches have none and start with empty slots that name
+where they are filled from.
 
 | Column | Type | Null | Key / default | Notes |
 |---|---|---|---|---|
@@ -102,6 +106,8 @@ Fixtures for both formats. In knockouts the bracket is a linked list via `next_m
 | home_balls, away_balls | integer | yes | | cricket: legal balls faced (18.3 overs = 111) |
 | batted_first_team_id | integer | yes | FK → teams.id | cricket: who batted first |
 | no_result | boolean | no | default false | cricket league: abandoned (tie points, left out of NRR) |
+| group_label | varchar(2) | yes | | groups format: the group of a group match; NULL = knockout match |
+| home_from, away_from | varchar(3) | yes | | groups format: where an empty knockout slot is filled from ("A1" = Group A winner) |
 
 ### match_events
 The live timeline of a match. Append-only: undo sets `voided_at`; the score is recomputed from the
@@ -217,7 +223,7 @@ play in many teams, a team has many users) and teams ↔ tournaments through reg
 | Type | Values |
 |---|---|
 | role | admin, organizer, captain, player, scorer, viewer |
-| tournamentformat | knockout, league |
+| tournamentformat | knockout, league, groups |
 | tournamentstatus | draft, registration_open, registration_closed, in_progress, completed |
 | teamstatus | pending, approved, rejected, changes_requested |
 | matchstatus | scheduled, live, finished, completed |
@@ -317,3 +323,4 @@ past tournaments. For a live-scored match, `matches.home_score`/`away_score` are
 | 0006_live_scoring | match_events; matches.version, period, clock, started/finished times; `live` and `finished` match statuses |
 | 0007_channel_stop | channels.stopped_at (stop stream) |
 | 0008_cricket | tournaments.overs_per_innings (20 for existing cricket tournaments); matches wickets, balls, batted_first_team_id, no_result |
+| 0009_group_stage | `groups` format; tournaments.group_count, advance_per_group; teams.group_label; matches.group_label, home_from, away_from |
