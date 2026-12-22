@@ -797,6 +797,61 @@ test('groups then knockout: group tables, the bracket fills from them, and a cha
   await org.api.dispose()
 })
 
+test('a viewer follows on a phone, hears a match go live in the bell, then unfollows', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const viewerApi = await apiAs('viewer@arenahub.dev')
+  const { t, fixtures } = await tournamentWithFixtures(
+    org,
+    { name: 'Followers Cup', sport: 'football', format: 'knockout' },
+    ['cs', 'eee'],
+    (dept) => `Fan ${dept.toUpperCase()}`,
+  )
+  const final = fixtures[0]
+  const unread = async () =>
+    (await (await viewerApi.api.get('/api/v1/notifications/unread-count', { headers: viewerApi.headers })).json()).count
+
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const viewer = await ctx.newPage()
+  viewer.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(viewer, 'viewer@arenahub.dev')
+  await viewer.goto(`/tournaments/${t.id}`)
+  const follow = viewer.getByRole('button', { name: /^Follow, / })
+  await expect(follow).toHaveAttribute('aria-pressed', 'false')
+  await follow.click()
+  await expect(follow).toHaveAttribute('aria-pressed', 'true')
+  await expect(follow).toHaveAccessibleName('Follow, 1 following')
+  await expect(follow).toContainText('Following')
+
+  // The organizer kicks off; the viewer's bell lights up without a reload (pushed over the WebSocket).
+  const before = await unread()
+  expect((await org.api.post(`/api/v1/matches/${final.id}/start`, { headers: org.headers })).ok()).toBeTruthy()
+  await expect(viewer.getByRole('link', { name: `Notifications, ${before + 1} unread` })).toBeVisible()
+
+  // The Following page, from the phone menu: the live match, and Unfollow.
+  await viewer.getByRole('button', { name: 'Open menu' }).click()
+  await viewer.locator('#app-menu').getByRole('link', { name: 'Following' }).click()
+  await viewer.waitForURL(/\/following$/)
+  const row = viewer.locator('li', { hasText: 'Followers Cup' })
+  await expect(row.getByRole('link', { name: /Live now: Fan CS v Fan EEE/ })).toBeVisible()
+  const overflow = await viewer.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  await viewer.goto('/notifications')
+  await expect(viewer.getByRole('button', { name: /Live now.*Fan CS vs Fan EEE \(Followers Cup\)/ })).toBeVisible()
+
+  await viewer.goto('/following')
+  const unfollow = viewer.locator('li', { hasText: 'Followers Cup' }).getByRole('button', { name: /^Follow, / })
+  await unfollow.click()
+  await expect(unfollow).toHaveAttribute('aria-pressed', 'false')
+  await viewer.reload()
+  await expect(viewer.getByRole('heading', { level: 1, name: 'Following' })).toBeVisible()
+  await expect(viewer.locator('li', { hasText: 'Followers Cup' })).toHaveCount(0)
+
+  await ctx.close()
+  await org.api.dispose()
+  await viewerApi.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

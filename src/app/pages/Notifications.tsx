@@ -2,6 +2,9 @@ import { useNavigate } from 'react-router-dom'
 import {
   Bell,
   CalendarClock,
+  Crown,
+  GitBranch,
+  Radio,
   CheckCircle2,
   CircleX,
   CornerUpLeft,
@@ -33,6 +36,9 @@ const KINDS: Record<string, { label: string; icon: LucideIcon }> = {
   scorer_assigned: { label: 'Scorer assigned', icon: Crosshair },
   match_finished: { label: 'Full time', icon: Flag },
   result_available: { label: 'Result available', icon: Trophy },
+  match_live: { label: 'Live now', icon: Radio },
+  knockout_draw: { label: 'Knockout draw', icon: GitBranch },
+  champion: { label: 'Champion', icon: Crown },
   role_changed: { label: 'Role changed', icon: KeyRound },
   team_invitation: { label: 'Team invitation', icon: UserPlus },
   team_invitation_accepted: { label: 'Invitation accepted', icon: CheckCircle2 },
@@ -90,7 +96,7 @@ function List() {
         />
         {error ? <ErrorBar>{error.message}</ErrorBar> : null}
         {!data && !error ? <Loading /> : null}
-        {data && !data.length ? <Empty title="Quiet for now">Approvals, fixtures, time changes and results land here.</Empty> : null}
+        {data && !data.length ? <Empty title="Quiet for now">Approvals, fixtures, time changes and results land here, and the news of tournaments you follow.</Empty> : null}
         {data && data.length ? (
           <ul className="flex flex-col border-2 border-foreground">
             {data.map((n) => {

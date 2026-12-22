@@ -22,6 +22,7 @@ import { FixtureList } from '../FixtureList'
 import { OrganizerPanel } from '../OrganizerPanel'
 import { StandingsView } from '../StandingsView'
 import { StatsView } from '../StatsView'
+import { FollowButton } from '../FollowButton'
 import { TeamCard } from '../TeamCard'
 import { sportImage } from '../TournamentCard'
 
@@ -33,7 +34,7 @@ export function TournamentDetail() {
   const { user } = useAuth()
   const [params, setParams] = useSearchParams()
 
-  const { data, error, reload } = useLoad<Bundle>(async () => {
+  const { data, error, reload, setData } = useLoad<Bundle>(async () => {
     const [t, teams, matches] = await Promise.all([
       tournamentsApi.get(id),
       tournamentsApi.teams(id),
@@ -64,6 +65,7 @@ export function TournamentDetail() {
     <Detail
       bundle={data}
       reload={reload}
+      onTournament={(t) => setData((b) => (b ? { ...b, t } : b))}
       // Data is on screen but the latest refresh failed: say so instead of silently showing stale data.
       refreshError={error}
       tab={params.get('tab') as Tab | null}
@@ -75,12 +77,14 @@ export function TournamentDetail() {
 function Detail({
   bundle: { t, teams, matches },
   reload,
+  onTournament,
   refreshError,
   tab: requested,
   setTab,
 }: {
   bundle: Bundle
   reload: () => void
+  onTournament: (t: Tournament) => void
   refreshError: Error | null
   tab: Tab | null
   setTab: (t: Tab) => void
@@ -150,15 +154,18 @@ function Detail({
               </>
             }
             actions={
-              canRegister ? (
-                <Link to={`/tournaments/${t.id}/register`} className={ctaCls}>
-                  <UserPlus className="size-4" aria-hidden /> Register a team
-                </Link>
-              ) : t.status === 'registration_open' && !user ? (
-                <Link to={`/login?next=${encodeURIComponent(`/tournaments/${t.id}`)}`} className={ctaCls}>
-                  Log in to register a team
-                </Link>
-              ) : null
+              <>
+                <FollowButton t={t} onChange={onTournament} />
+                {canRegister ? (
+                  <Link to={`/tournaments/${t.id}/register`} className={ctaCls}>
+                    <UserPlus className="size-4" aria-hidden /> Register a team
+                  </Link>
+                ) : t.status === 'registration_open' && !user ? (
+                  <Link to={`/login?next=${encodeURIComponent(`/tournaments/${t.id}`)}`} className={ctaCls}>
+                    Log in to register a team
+                  </Link>
+                ) : null}
+              </>
             }
           />
         </Container>

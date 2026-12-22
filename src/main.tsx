@@ -26,6 +26,7 @@ const TournamentDetail = page(() => import('@/tournaments/pages/TournamentDetail
 const TournamentForm = page(() => import('@/tournaments/pages/TournamentForm'), (m) => m.TournamentForm)
 const TeamForm = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.TeamForm)
 const CreateTeam = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.CreateTeam)
+const Following = page(() => import('@/tournaments/pages/Following'), (m) => m.Following)
 const MyTeams = page(() => import('@/tournaments/pages/MyTeams'), (m) => m.MyTeams)
 const ScorerMatches = page(() => import('@/tournaments/pages/ScorerMatches'), (m) => m.ScorerMatches)
 const ScoreMatch = page(() => import('@/tournaments/pages/ScoreMatch'), (m) => m.ScoreMatch)
@@ -89,6 +90,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="teams/new" element={<CreateTeam />} />
             <Route path="teams/:teamId/edit" element={<TeamForm />} />
             <Route path="my-teams" element={<MyTeams />} />
+            <Route path="following" element={<Following />} />
             <Route path="scorer" element={<ScorerMatches />} />
             <Route path="scorer/matches/:id" element={<ScoreMatch />} />
             <Route path="matches/:id" element={<MatchPage />} />

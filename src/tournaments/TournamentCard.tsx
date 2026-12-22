@@ -4,6 +4,7 @@ import { FORMAT_LABEL, sportLabel, type Tournament } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { StatusBadge, formatDate } from '@/app/kit'
 import { SPORT_IMAGE } from '@/app/ui'
+import { followersLabel } from './FollowButton'
 
 export function sportImage(t: Pick<Tournament, 'sport' | 'category'>) {
   if (t.category === 'esports') return SPORT_IMAGE.esports
@@ -54,6 +55,7 @@ export function TournamentCard({ t }: { t: Tournament }) {
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
             <span>
               {t.approved_teams}/{t.max_teams} teams
+              {t.followers ? <span className="opacity-70"> · {followersLabel(t.followers)}</span> : null}
             </span>
             <ArrowUpRight
               className="size-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"

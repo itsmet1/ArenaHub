@@ -68,7 +68,7 @@ export function PageHeader({
         </h1>
         {meta ? <div className="flex flex-wrap items-center gap-3 text-sm">{meta}</div> : null}
       </div>
-      {actions ? <div className="flex flex-wrap gap-3">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
     </div>
   )
 }

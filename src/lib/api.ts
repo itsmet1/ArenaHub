@@ -325,6 +325,10 @@ export type Tournament = {
   champion_team_id: number | null
   approved_teams: number
   pending_teams: number
+  /** How many users follow it (never who). */
+  followers: number
+  /** Whether the signed-in user follows it. */
+  following: boolean
   created_at: string
 }
 
@@ -557,15 +561,19 @@ const ifMatch = (init: RequestInit, version?: number): RequestInit =>
   version === undefined ? init : { ...init, headers: { ...(init.headers as Record<string, string>), 'If-Match': `"${version}"` } }
 
 export const tournamentsApi = {
-  list: (f: { status?: TournamentStatus | ''; category?: Category | ''; mine?: boolean } = {}) => {
+  list: (f: { status?: TournamentStatus | ''; category?: Category | ''; mine?: boolean; following?: boolean } = {}) => {
     const q = new URLSearchParams()
     if (f.status) q.set('status', f.status)
     if (f.category) q.set('category', f.category)
     if (f.mine) q.set('mine', 'true')
+    if (f.following) q.set('following', 'true')
     const qs = q.toString()
     return req<Tournament[]>(`/tournaments${qs ? `?${qs}` : ''}`)
   },
   get: (id: number | string) => req<Tournament>(`/tournaments/${id}`),
+  /** Follow (true) or unfollow (false); both are safe to repeat. Returns the updated tournament. */
+  setFollowing: (id: number, follow: boolean) =>
+    req<Tournament>(`/tournaments/${id}/follow`, json(follow ? 'PUT' : 'DELETE')),
   create: (body: TournamentInput) => req<Tournament>('/tournaments', json('POST', body)),
   setStatus: (id: number, status: TournamentStatus) => req<Tournament>(`/tournaments/${id}/status`, json('PATCH', { status })),
   remove: (id: number) => req<void>(`/tournaments/${id}`, json('DELETE')),
