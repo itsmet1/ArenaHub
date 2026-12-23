@@ -111,7 +111,7 @@ function Entry({ e, showTournament }: { e: AuditEntry; showTournament: boolean }
         {showTournament && e.tournament ? (
           <>
             <span aria-hidden>·</span>
-            <Link to={`/tournaments/${e.tournament.id}`} className="underline-offset-2 hover:text-primary hover:underline">
+            <Link to={`/tournaments/${e.tournament.id}`} className="underline-offset-2 hover:text-primary-ink hover:underline">
               {e.tournament.name}
             </Link>
           </>

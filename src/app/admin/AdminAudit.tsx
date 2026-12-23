@@ -39,7 +39,7 @@ function Log() {
       <Container>
         <PageHeader
           tag="Admin"
-          title={<>Audit <span className="text-primary">log</span></>}
+          title={<>Audit <span className="text-primary-ink">log</span></>}
           meta={<span className="opacity-80">Who changed what, and what it was before. Entries can't be edited or deleted.</span>}
         />
         <AdminTabs />

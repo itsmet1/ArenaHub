@@ -435,7 +435,7 @@ test('anyone can follow a match page live, and fixtures show the live score', as
 
   // the tournament's fixture list shows the live score and leads to the match page
   await viewer.goto(`/tournaments/${match.tournament_id}?tab=fixtures`)
-  const link = viewer.getByRole('link', { name: `Match page: ${match.home_team.name} vs ${match.away_team.name}` })
+  const link = viewer.getByRole('link', { name: `Match page: ${match.home_team.name} 1–0 ${match.away_team.name}` })
   await expect(link).toHaveText('1–0')
   await link.click()
   await expect(viewer).toHaveURL(new RegExp(`/matches/${match.id}$`))
@@ -564,7 +564,8 @@ test('sprint demo: two phones, a goal reaches the viewer within a second and the
 
   // The winner has moved into the final, and the goal counts in the stats.
   await viewer.goto(`/tournaments/${t.id}?tab=bracket`)
-  await expect(viewer.getByRole('link', { name: `Match page: ${semi.home_team.name} vs TBD` })).toBeVisible()
+  // The winner's name is on the final's link (Chrome may put a space before the comma between the two rows).
+  await expect(viewer.getByRole('link', { name: new RegExp(`^Match page: ${semi.home_team.name} ?, TBD$`) })).toBeVisible()
   await viewer.goto(`/tournaments/${t.id}?tab=stats`)
   const scorers = viewer.getByRole('region', { name: 'Top scorers' })
   await expect(scorers).toContainText('Striker 1')
@@ -772,8 +773,8 @@ test('groups then knockout: group tables, the bracket fills from them, and a cha
 
   // A1 v B2 and B1 v A2 are filled in.
   await p.goto(`/tournaments/${t.id}?tab=bracket`)
-  await expect(p.getByRole('link', { name: 'Match page: CS FC vs EEE FC' })).toBeVisible()
-  await expect(p.getByRole('link', { name: 'Match page: MECH FC vs CIVIL FC' })).toBeVisible()
+  await expect(p.getByRole('link', { name: /^Match page: CS FC ?, EEE FC$/ })).toBeVisible()
+  await expect(p.getByRole('link', { name: /^Match page: MECH FC ?, CIVIL FC$/ })).toBeVisible()
   await expect(p.getByText('Group A winner')).toHaveCount(0)
 
   // The knockout needs winners; the final crowns the champion.
@@ -815,11 +816,11 @@ test('a viewer follows on a phone, hears a match go live in the bell, then unfol
   viewer.on('pageerror', (e) => consoleErrors.push(e.message))
   await signIn(viewer, 'viewer@arenahub.dev')
   await viewer.goto(`/tournaments/${t.id}`)
-  const follow = viewer.getByRole('button', { name: /^Follow, / })
+  const follow = viewer.getByRole('button', { name: /^Follow(ing)? \d+ followers?$/ })
   await expect(follow).toHaveAttribute('aria-pressed', 'false')
   await follow.click()
   await expect(follow).toHaveAttribute('aria-pressed', 'true')
-  await expect(follow).toHaveAccessibleName('Follow, 1 following')
+  await expect(follow).toHaveAccessibleName('Following 1 follower')
   await expect(follow).toContainText('Following')
 
   // The organizer kicks off; the viewer's bell lights up without a reload (pushed over the WebSocket).
@@ -840,7 +841,7 @@ test('a viewer follows on a phone, hears a match go live in the bell, then unfol
   await expect(viewer.getByRole('button', { name: /Live now.*Fan CS vs Fan EEE \(Followers Cup\)/ })).toBeVisible()
 
   await viewer.goto('/following')
-  const unfollow = viewer.locator('li', { hasText: 'Followers Cup' }).getByRole('button', { name: /^Follow, / })
+  const unfollow = viewer.locator('li', { hasText: 'Followers Cup' }).getByRole('button', { name: /^Follow(ing)? \d+ followers?$/ })
   await unfollow.click()
   await expect(unfollow).toHaveAttribute('aria-pressed', 'false')
   await viewer.reload()
@@ -952,8 +953,8 @@ test('case study: a knockout run in the app from the first click to the champion
   // 2. A student follows it from their phone.
   const fan = await open('viewer@arenahub.dev', phone)
   await fan.p.goto(path)
-  await fan.p.getByRole('button', { name: /^Follow, / }).click()
-  await expect(fan.p.getByRole('button', { name: /^Follow, / })).toHaveAttribute('aria-pressed', 'true')
+  await fan.p.getByRole('button', { name: /^Follow(ing)? \d+ followers?$/ }).click()
+  await expect(fan.p.getByRole('button', { name: /^Follow(ing)? \d+ followers?$/ })).toHaveAttribute('aria-pressed', 'true')
 
   // 3. Four department captains each build a team and enter it.
   for (const dept of depts) {

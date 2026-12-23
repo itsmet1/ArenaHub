@@ -71,7 +71,7 @@ export function AppNav() {
   const next = encodeURIComponent(pathname + search)
   const links = navLinks(user)
   const link = ({ isActive }: { isActive: boolean }) =>
-    cn('transition-colors hover:text-primary', isActive && 'text-primary')
+    cn('transition-colors hover:text-primary-ink', isActive && 'text-primary-ink')
   return (
     <header className="fixed inset-x-0 top-0 z-50 bg-foreground text-background">
       <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-4 px-4 md:px-8" aria-label="Main">
@@ -94,7 +94,7 @@ export function AppNav() {
               <NotificationBell key={user.id} userId={user.id} />
               <span className="hidden flex-col items-end leading-tight xl:flex">
                 <span className="text-sm font-semibold">{user.name}</span>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-primary">{ROLE_LABEL[user.role]}</span>
+                <span className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">{ROLE_LABEL[user.role]}</span>
               </span>
               <button
                 type="button"
@@ -108,7 +108,7 @@ export function AppNav() {
           ) : (
             <Link
               to={`/login?next=${next}`}
-              className="hidden font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary sm:block"
+              className="hidden font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary-ink sm:block"
             >
               Log in
             </Link>
@@ -140,14 +140,14 @@ export function AppNav() {
           <ul className="mx-auto flex max-w-[1600px] flex-col px-4 py-2 font-mono text-sm uppercase tracking-widest md:px-8">
             {links.map((l) => (
               <li key={l.to}>
-                <NavLink to={l.to} end={l.to === '/live'} className={({ isActive }) => cn('block py-3', isActive && 'text-primary')}>
+                <NavLink to={l.to} end={l.to === '/live'} className={({ isActive }) => cn('block py-3', isActive && 'text-primary-ink')}>
                   {l.label}
                 </NavLink>
               </li>
             ))}
             {!user || canBroadcast(user) ? (
               <li>
-                <Link to="/live/new" className="block py-3 text-primary">
+                <Link to="/live/new" className="block py-3 text-primary-ink">
                   Go live
                 </Link>
               </li>
@@ -170,11 +170,30 @@ export function AppNav() {
   )
 }
 
+/** The first thing the Tab key reaches: jumps past the menu to the page itself. */
+export function SkipLink() {
+  return (
+    <a
+      href="#main"
+      onClick={(e) => {
+        e.preventDefault()
+        document.getElementById('main')?.focus()
+      }}
+      className="sr-only bg-primary px-4 py-2 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[60]"
+    >
+      Skip to content
+    </a>
+  )
+}
+
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <>
+      <SkipLink />
       <AppNav />
-      <main className={cn('relative min-h-screen pt-12', className)}>{children}</main>
+      <main id="main" tabIndex={-1} className={cn('relative min-h-screen pt-12 outline-none', className)}>
+        {children}
+      </main>
     </>
   )
 }
@@ -352,7 +371,7 @@ export function CopyField({ label, value, secret = false }: { label: string; val
         </button>
       </div>
       {copied === 'failed' ? (
-        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary">
+        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">
           Couldn't copy automatically: long-press the text to select and copy it.
         </span>
       ) : null}

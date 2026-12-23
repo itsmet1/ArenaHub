@@ -42,7 +42,7 @@ export function Login() {
       tag="Sign in"
       title={
         <>
-          Welcome <span className="text-primary">back</span>
+          Welcome <span className="text-primary-ink">back</span>
         </>
       }
       kicker="Organizers run tournaments and streams, scorers update matches, captains manage their teams."

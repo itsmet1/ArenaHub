@@ -42,13 +42,13 @@ export function HideControl({ t, onChange, compact = false }: {
         <button type="button" className={btn} disabled={busy} onClick={() => run(() => adminApi.unhide(t.id))}>
           <Eye className="size-4" aria-hidden /> Unhide
         </button>
-        {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary">{error}</span> : null}
+        {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">{error}</span> : null}
       </span>
     )
   }
   if (!open) {
     return (
-      <button type="button" className={cn(btn, 'border-primary text-primary hover:bg-primary hover:text-primary-foreground')}
+      <button type="button" className={cn(btn, 'border-primary text-primary-ink hover:bg-primary hover:text-primary-foreground')}
               onClick={() => setOpen(true)}>
         <EyeOff className="size-4" aria-hidden /> Hide
       </button>
@@ -77,7 +77,7 @@ export function HideControl({ t, onChange, compact = false }: {
       <span className="text-xs opacity-70">
         The organizer sees this. Only they and the admins can see the tournament until it's unhidden. {trimmed.length}/{MAX}
       </span>
-      {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary">{error}</span> : null}
+      {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">{error}</span> : null}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={busy || trimmed.length < MIN}
                 className={cn(outlineCls, 'border-primary bg-primary text-primary-foreground hover:bg-foreground disabled:opacity-40')}>

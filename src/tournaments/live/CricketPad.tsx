@@ -146,7 +146,7 @@ export function CricketPad({
               <span className="font-mono text-xs font-bold uppercase tracking-widest">
                 {EXTRAS[extra].title} · {name}
               </span>
-              <button type="button" aria-label="Cancel" onClick={() => setExtra(null)} className="hover:text-primary">
+              <button type="button" aria-label="Cancel" onClick={() => setExtra(null)} className="hover:text-primary-ink">
                 <X className="size-5" aria-hidden />
               </button>
             </div>

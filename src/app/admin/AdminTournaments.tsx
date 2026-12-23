@@ -31,7 +31,7 @@ function List() {
       <Container>
         <PageHeader
           tag="Admin"
-          title={<>Moder<span className="text-primary">ation</span></>}
+          title={<>Moder<span className="text-primary-ink">ation</span></>}
           meta={<span className="opacity-80">Every tournament, drafts included. Hiding one takes it off the site for everyone but its organizer.</span>}
         />
         <AdminTabs />
@@ -62,14 +62,14 @@ function List() {
                   <span className="font-mono text-[10px] uppercase tracking-widest opacity-60">
                     {sportLabel(t.sport)} · {FORMAT_LABEL[t.format]} · by {t.organizer.name} · created {timeAgo(t.created_at)}
                   </span>
-                  <Link to={`/tournaments/${t.id}`} className="display truncate text-2xl hover:text-primary md:text-3xl">{t.name}</Link>
+                  <Link to={`/tournaments/${t.id}`} className="display truncate text-2xl hover:text-primary-ink md:text-3xl">{t.name}</Link>
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <StatusBadge status={t.status} />
                     <span className="opacity-70">{t.approved_teams} teams · {t.followers} following</span>
                   </div>
                   {t.hidden_at ? (
                     <p className="border-l-4 border-primary pl-3 text-sm">
-                      <strong className="font-mono text-[10px] uppercase tracking-widest text-primary">
+                      <strong className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">
                         Hidden {timeAgo(t.hidden_at)}{t.hidden_by ? ` by ${t.hidden_by.name}` : ''}
                       </strong>
                       <br />

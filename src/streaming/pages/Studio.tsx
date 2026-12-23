@@ -367,7 +367,7 @@ function BrowserPanel({
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap gap-x-6 gap-y-1 bg-foreground/85 px-4 py-2 font-mono text-[10px] uppercase tracking-widest">
                 <span>{bc.stats.width}×{bc.stats.height}</span>
                 <span>{bc.stats.fps} fps</span>
-                <span className={cn(bc.stats.kbps < 300 && 'text-primary')}>{bc.stats.kbps.toLocaleString()} kbps</span>
+                <span className={cn(bc.stats.kbps < 300 && 'text-primary-ink')}>{bc.stats.kbps.toLocaleString()} kbps</span>
                 <span className="opacity-60">WebRTC · WHIP</span>
               </div>
             ) : null}
@@ -491,7 +491,7 @@ function EncoderPanel({
             <CopyField label="Full URL · phone apps (Larix, etc.)" value={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} secret />
             <PhoneQr url={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} name={channel?.title ?? slug} />
             {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
-              <p className="text-xs text-primary">
+              <p className="text-xs text-primary-ink">
                 This address only works on this computer. To stream from a phone, open this page using the
                 computer's network address (e.g. http://192.168.x.x:3000) and this address will follow it.
               </p>
@@ -628,7 +628,7 @@ function Block({ n, title, note, children }: { n: string; title: string; note: s
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline gap-3">
-        <span className="font-mono text-xs text-primary">{n}</span>
+        <span className="font-mono text-xs text-primary-ink">{n}</span>
         <h3 className="display text-4xl">{title}</h3>
       </div>
       <p className="text-sm opacity-70">{note}</p>
@@ -694,7 +694,7 @@ function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: Chan
       {linked ? (
         <Link
           to={`/tournaments/${linked.tournament_id}?tab=fixtures`}
-          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary hover:opacity-100"
+          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary-ink hover:opacity-100"
         >
           <ExternalLink className="size-3" aria-hidden /> Open {linked.tournament_name} fixtures
         </Link>
@@ -738,7 +738,7 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
     <section className="flex flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
         <span>Scoreboard overlay</span>
-        <span className="text-primary">Updates viewers instantly</span>
+        <span className="text-primary-ink">Updates viewers instantly</span>
       </div>
 
       <MatchPicker channel={channel} onPatch={onPatch} />
@@ -773,7 +773,7 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
               <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || driven} onClick={() => onPatch({ [key]: score - 1 })}>
                 <Minus className="size-4" aria-hidden />
               </Btn>
-              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
+              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary-ink" aria-live="polite">
                 {score}
               </span>
               <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={driven} onClick={() => onPatch({ [key]: score + 1 })}>
@@ -860,7 +860,7 @@ function SettingsPanel({
           </motion.div>
         ) : (
           <motion.div key="d" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <Btn variant="ghost" className="w-full justify-start text-primary hover:bg-background/10" onClick={() => setConfirm(true)}>
+            <Btn variant="ghost" className="w-full justify-start text-primary-ink hover:bg-background/10" onClick={() => setConfirm(true)}>
               <Trash2 className="size-4" aria-hidden /> Delete channel
             </Btn>
           </motion.div>

@@ -44,7 +44,7 @@ function Users() {
           tag="Admin"
           title={
             <>
-              Users & <span className="text-primary">roles</span>
+              Users & <span className="text-primary-ink">roles</span>
             </>
           }
           meta={<span className="opacity-80">Sign-up offers Viewer, Player, and Captain. Hand out Organizer and Scorer here.</span>}
@@ -60,7 +60,7 @@ function Users() {
         {actionError ? <ErrorBar>{actionError}</ErrorBar> : null}
         {!data && !error ? <Loading /> : null}
         {data ? (
-          <div className="overflow-x-auto border-2 border-foreground">
+          <div className="relative overflow-x-auto border-2 border-foreground">
             <table className="w-full min-w-[720px] text-sm">
               <caption className="sr-only">Users</caption>
               <thead className="bg-foreground text-background">
@@ -81,7 +81,7 @@ function Users() {
                     <tr key={u.id} className={cn('border-b border-foreground/15', !u.is_active && 'opacity-50')}>
                       <td className="px-4 py-3 font-bold uppercase">
                         {u.name}
-                        {self ? <span className="ml-2 font-mono text-[10px] text-primary">(you)</span> : null}
+                        {self ? <span className="ml-2 font-mono text-[10px] text-primary-ink">(you)</span> : null}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs">{u.email}</td>
                       <td className="px-4 py-2">
@@ -100,7 +100,7 @@ function Users() {
                         </select>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs uppercase tracking-widest">
-                        {u.is_active ? 'Active' : <span className="text-primary">Disabled</span>}
+                        {u.is_active ? 'Active' : <span className="text-primary-ink">Disabled</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {!self ? (
@@ -111,7 +111,7 @@ function Users() {
                             className={cn(
                               'border-2 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors disabled:opacity-40',
                               u.is_active
-                                ? 'border-primary text-primary hover:bg-primary hover:text-primary-foreground'
+                                ? 'border-primary text-primary-ink hover:bg-primary hover:text-primary-foreground'
                                 : 'border-foreground hover:bg-foreground hover:text-background',
                             )}
                           >

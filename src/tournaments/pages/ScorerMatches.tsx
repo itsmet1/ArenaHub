@@ -35,7 +35,7 @@ function Console() {
           tag="Scorer console"
           title={
             <>
-              My <span className="text-primary">matches</span>
+              My <span className="text-primary-ink">matches</span>
             </>
           }
           meta={
@@ -84,7 +84,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
   const done = m.status === 'completed'
   const ready = Boolean(m.home_team && m.away_team)
   return (
-    <li className="flex flex-col gap-4 border-2 border-foreground p-5">
+    <li className="flex min-w-0 flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">
           {m.tournament_name} · {roundLabel(m)}
@@ -117,7 +117,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid flex-1 grid-cols-[1fr_auto_1fr] items-center gap-3">
             <span className="truncate text-right font-bold uppercase">{m.home_team!.name}</span>
-            <span className="display bg-foreground px-3 py-1 text-4xl text-primary">
+            <span className="display bg-foreground px-3 py-1 text-4xl text-primary-ink">
               {scoreLine(m)}
             </span>
             <span className="truncate font-bold uppercase">{m.away_team!.name}</span>
@@ -142,7 +142,7 @@ function MatchCard({ m, knockout, onSaved }: { m: AssignedMatch; knockout: boole
 
       <Link
         to={`/tournaments/${m.tournament_id}?tab=fixtures`}
-        className="flex w-fit items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
+        className="flex w-fit items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink"
       >
         Open tournament <ArrowUpRight className="size-3.5" aria-hidden />
       </Link>

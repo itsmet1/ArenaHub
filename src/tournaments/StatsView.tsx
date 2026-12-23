@@ -39,7 +39,7 @@ export function StatsView({ data, tournament }: { data: TournamentStats; tournam
                     {p.team_name} · {p.matches} match{p.matches === 1 ? '' : 'es'}
                   </span>
                 </span>
-                <span className="display text-3xl text-primary">
+                <span className="display text-3xl text-primary-ink">
                   {p.value}
                   <span className="ml-1 font-mono text-xs uppercase text-foreground opacity-60">{data.score_unit}</span>
                 </span>

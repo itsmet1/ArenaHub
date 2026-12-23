@@ -28,10 +28,9 @@ export function FollowButton({ t, onChange, className }: {
     return (
       <Link
         to={`/login?next=${encodeURIComponent(pathname + search)}`}
-        aria-label={`Sign in to follow, ${followersLabel(t.followers)}`}
         className={cn(outlineCls, className)}
       >
-        <Bell className="size-4" aria-hidden /> Sign in to follow
+        <Bell className="size-4" aria-hidden /> Sign in to follow{' '}
         <Count n={t.followers} />
       </Link>
     )
@@ -61,22 +60,23 @@ export function FollowButton({ t, onChange, className }: {
         onClick={toggle}
         disabled={busy}
         aria-pressed={t.following}
-        aria-label={`Follow, ${followersLabel(t.followers)}`}
         title={t.following ? 'You get its fixtures, live matches, results and champion. Click to unfollow.' : 'Get its fixtures, live matches, results and champion in your notifications.'}
         className={cn(outlineCls, 'disabled:opacity-60', t.following && 'bg-foreground text-background hover:bg-primary hover:text-primary-foreground')}
       >
-        <Icon className="size-4" aria-hidden /> {t.following ? 'Following' : 'Follow'}
+        <Icon className="size-4" aria-hidden /> {t.following ? 'Following' : 'Follow'}{' '}
         <Count n={t.followers} />
       </button>
-      {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary">{error}</span> : null}
+      {error ? <span role="alert" className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">{error}</span> : null}
     </span>
   )
 }
 
+/** The count, read out as "3 followers": the accessible name is the visible text plus that word. */
 function Count({ n }: { n: number }) {
   return (
-    <span className="border-l-2 border-current pl-2 tabular-nums opacity-80" aria-hidden>
+    <span className="border-l-2 border-current pl-2 tabular-nums opacity-80">
       {n}
+      <span className="sr-only"> {n === 1 ? 'follower' : 'followers'}</span>
     </span>
   )
 }

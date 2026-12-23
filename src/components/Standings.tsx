@@ -84,7 +84,7 @@ export function Standings() {
         />
 
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="flex flex-col border-2 border-foreground lg:col-span-2">
+          <div className="flex min-w-0 flex-col border-2 border-foreground lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b-2 border-foreground bg-foreground px-4 py-3 text-background">
               <span className="font-mono text-xs uppercase tracking-widest">Campus Cup · League</span>
               <span className="font-mono text-xs uppercase tracking-widest opacity-70">
@@ -92,7 +92,7 @@ export function Standings() {
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" tabIndex={0} role="region" aria-label="League points table (scrolls sideways)">
               <table className="w-full min-w-[520px] font-mono text-sm">
                 <caption className="sr-only">League points table</caption>
                 <thead>
@@ -148,7 +148,7 @@ export function Standings() {
                     className="flex items-center justify-between gap-4"
                   >
                     <span className="text-lg font-bold uppercase">{next.home}</span>
-                    <span className="display text-5xl text-primary">
+                    <span className="display text-5xl text-primary-ink">
                       {next.hg}–{next.ag}
                     </span>
                     <span className="text-right text-lg font-bold uppercase">{next.away}</span>

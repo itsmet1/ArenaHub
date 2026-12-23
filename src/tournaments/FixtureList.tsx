@@ -107,16 +107,17 @@ function MatchRow({
   return (
     <li className={cn('border-2 border-foreground transition-colors', open && 'bg-foreground/5')}>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-4 md:px-6">
-        <span className={cn('truncate text-right text-lg font-bold uppercase md:text-xl', done && !homeWon && 'opacity-50')}>
+        <span className={cn('truncate text-right text-lg font-bold uppercase md:text-xl', done && !homeWon && 'opacity-60')}>
           {sideName(m, 'home')}
         </span>
         <Link
           to={`/matches/${m.id}`}
-          aria-label={`Match page: ${sideName(m, 'home')} vs ${sideName(m, 'away')}`}
+          // The name holds what the link shows (the score, or VS): "Match page: Mech 2–1 Arts".
+          aria-label={`Match page: ${sideName(m, 'home')} ${done || inPlay ? scoreLine(m) : 'vs'} ${sideName(m, 'away')}`}
           className={cn(
             'display relative min-w-24 px-3 py-1 text-center text-3xl transition-colors md:text-4xl',
-            done && 'bg-foreground text-primary hover:bg-primary hover:text-primary-foreground',
-            inPlay && 'border-2 border-primary text-primary hover:bg-primary hover:text-primary-foreground',
+            done && 'bg-foreground text-primary-ink hover:bg-primary hover:text-primary-foreground',
+            inPlay && 'border-2 border-primary text-primary-ink hover:bg-primary hover:text-primary-foreground',
             !done && !inPlay && 'border-2 border-foreground/30 text-2xl opacity-60 hover:opacity-100 md:text-2xl',
           )}
         >
@@ -125,7 +126,7 @@ function MatchRow({
             <span className="absolute -right-1.5 -top-1.5 size-3 animate-blink rounded-full bg-primary" aria-hidden />
           ) : null}
         </Link>
-        <span className={cn('truncate text-lg font-bold uppercase md:text-xl', done && !awayWon && 'opacity-50')}>
+        <span className={cn('truncate text-lg font-bold uppercase md:text-xl', done && !awayWon && 'opacity-60')}>
           {sideName(m, 'away')}
         </span>
       </div>
@@ -135,7 +136,7 @@ function MatchRow({
         ) : null}
         <StatusBadge status={m.status}>{done ? (penalties ? 'FT · pens' : cricket ? 'Result' : 'Full time') : undefined}</StatusBadge>
         {m.result_text ? <span className="font-bold">{m.result_text}</span> : null}
-        {inPlay && m.live_text ? <span className="font-bold text-primary">{m.live_text}</span> : null}
+        {inPlay && m.live_text ? <span className="font-bold text-primary-ink">{m.live_text}</span> : null}
         <span className="flex items-center gap-1.5 opacity-80">
           <CalendarClock className="size-3.5" aria-hidden /> {formatWhen(m.scheduled_at)}
         </span>
@@ -162,7 +163,7 @@ function MatchRow({
             type="button"
             onClick={onToggle}
             aria-expanded={open}
-            className="ml-auto flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
+            className="ml-auto flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink"
           >
             {open ? <X className="size-3.5" aria-hidden /> : <Settings2 className="size-3.5" aria-hidden />}
             {open ? 'Close' : 'Manage'}

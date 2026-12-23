@@ -41,7 +41,7 @@ export function RequireUser({
     return (
       <Page>
         <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-20 font-mono text-xs uppercase tracking-widest md:px-8">
-          <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> Checking your account
+          <Loader2 className="size-4 animate-spin text-primary-ink" aria-hidden /> Checking your account
         </div>
       </Page>
     )

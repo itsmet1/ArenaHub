@@ -577,7 +577,7 @@ Each sprint = 2 weeks, ends with a demo.
 - [x] Case-study browser test: one knockout run entirely in the app (organizer, four captains, a scorer's phone, a visitor watching, a follower) from the first click to the champion
 - [x] Load test (`loadtest/live_match.py`): 200 viewers on one live match see each goal in 0.4 s (p50), 0.6 s (p95); fixed two deadlocks it found (database session clean-up and responses waiting for worker threads)
 - [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
-- [ ] Accessibility pass, mobile QA
+- [x] Accessibility pass, mobile QA (`e2e/a11y.spec.ts`): an axe-core WCAG 2.1 AA scan of 29 pages for every role, on desktop and a 390 px phone, with no sideways scrolling allowed, plus a keyboard-only run (skip link, sign in, the menu, approving a team, the scorer's Start match). Fixed 144 low-contrast texts (a darker orange for text on light backgrounds), 56 controls whose spoken name didn't match the visible text, tables that scrolled without keyboard access, and four phone layouts that were wider than the screen (the score entry form, the home page title and table, the admin users table)
 - [ ] Deploy staging + production; seed demo data
 - [ ] Docs: README, API docs (OpenAPI), user guide per role, final report & presentation
 - [ ] Stretch if time: AI helper (read-only recaps/Q&A)

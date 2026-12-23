@@ -58,7 +58,7 @@ function PointsTable({
         <span className="font-mono text-xs uppercase tracking-widest">{title}</span>
         <span className="font-mono text-xs uppercase tracking-widest opacity-70">{status}</span>
       </div>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full font-mono text-sm md:min-w-[620px]">
           <caption className="sr-only">
             {title}
@@ -93,7 +93,7 @@ function PointsTable({
                     advance !== undefined && i === advance - 1 && i < rows.length - 1 && 'border-b-2 border-dashed border-b-primary',
                   )}
                 >
-                  <td className={cn('px-2 py-3 font-bold md:px-4', through && 'text-primary')}>
+                  <td className={cn('px-2 py-3 font-bold md:px-4', through && 'text-primary-ink')}>
                     {String(i + 1).padStart(2, '0')}
                     {through ? <span className="sr-only"> (goes through)</span> : null}
                   </td>

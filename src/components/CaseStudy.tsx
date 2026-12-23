@@ -23,7 +23,7 @@ export function CaseStudy() {
       <div className="sticky top-12 flex h-[calc(100vh-3rem)] flex-col justify-center gap-10 overflow-hidden py-10">
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-4 md:flex-row md:items-end md:justify-between md:px-8">
           <div className="flex flex-col gap-3">
-            <span className="font-mono text-xs uppercase tracking-widest opacity-70">[ Example ]</span>
+            <span className="font-mono text-xs uppercase tracking-widest">[ Example ]</span>
             <h2 id="case-title" className="display text-6xl md:text-8xl">
               Campus Cup
             </h2>

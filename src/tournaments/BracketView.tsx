@@ -4,7 +4,7 @@ import { Trophy } from 'lucide-react'
 import type { Match } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { inningsText, isCricketMatch } from './cricket'
-import { sideName, slotName } from './groups'
+import { slotName } from './groups'
 
 const ROW = 'h-9' // one team row; every match is exactly two rows so columns align
 
@@ -26,18 +26,20 @@ function TeamRow({ m, side }: { m: Match; side: 'home' | 'away' }) {
         !team && 'border-dashed border-background/20',
       )}
     >
-      <span className={cn('truncate', !team && 'font-normal opacity-35', lost && 'opacity-50')}>
+      <span className={cn('truncate', !team && 'font-normal opacity-60', lost && 'opacity-60')}>
         {team ? team.name : from ? slotName(from) : m.is_bye ? 'Bye' : 'TBD'}
       </span>
-      {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary')}>{isCricketMatch(m) ? inningsText(score, wickets) : (score ?? 0)}</span> : null}
+      {team && (done || inPlay) && !m.is_bye ? <span className={cn('font-mono', inPlay && 'text-primary-ink')}>{isCricketMatch(m) ? inningsText(score, wickets) : (score ?? 0)}</span> : null}
     </div>
   )
 }
 
 function MatchBox({ m }: { m: Match }) {
+  // Read as "Match page: Civil 2, Arts 1": the link's name is what it shows (WCAG label in name).
   const rows = (
     <>
       <TeamRow m={m} side="home" />
+      <span className="sr-only">, </span>
       <TeamRow m={m} side="away" />
       {m.status === 'live' ? (
         <span className="absolute -right-1 -top-1 size-2.5 animate-blink rounded-full bg-primary" aria-label="Live" />
@@ -48,9 +50,9 @@ function MatchBox({ m }: { m: Match }) {
   return (
     <Link
       to={`/matches/${m.id}`}
-      aria-label={`Match page: ${sideName(m, 'home')} vs ${sideName(m, 'away')}`}
       className="relative flex flex-col gap-px outline-offset-2 transition-opacity hover:opacity-80"
     >
+      <span className="sr-only">Match page: </span>
       {rows}
     </Link>
   )
@@ -63,11 +65,11 @@ export function BracketView({ matches, champion }: { matches: Match[]; champion:
   const ordered = [...rounds.entries()].sort(([a], [b]) => a - b).map(([, ms]) => ms.sort((a, b) => a.position - b.position))
 
   return (
-    <div className="overflow-x-auto border-2 border-foreground bg-foreground p-4 text-background md:p-6">
+    <div className="relative overflow-x-auto border-2 border-foreground bg-foreground p-4 text-background md:p-6">
       <div className="flex min-w-max gap-8">
         {ordered.map((round, r) => (
           <div key={round[0].round} className="flex w-56 flex-col">
-            <span className="mb-4 font-mono text-[10px] uppercase tracking-widest opacity-50">{round[0].round_name}</span>
+            <span className="mb-4 font-mono text-[10px] uppercase tracking-widest opacity-60">{round[0].round_name}</span>
             {/* justify-around + equal-height items = each match centred between its two feeders */}
             <div className="flex flex-1 flex-col justify-around">
               {round.map((m, i) => (
@@ -85,7 +87,7 @@ export function BracketView({ matches, champion }: { matches: Match[]; champion:
           </div>
         ))}
         <div className="flex w-56 flex-col">
-          <span className="mb-4 font-mono text-[10px] uppercase tracking-widest text-primary">Champion</span>
+          <span className="mb-4 font-mono text-[10px] uppercase tracking-widest text-primary-ink">Champion</span>
           <div className="flex flex-1 flex-col justify-center">
             <div
               className={cn(

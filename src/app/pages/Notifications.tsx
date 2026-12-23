@@ -81,7 +81,7 @@ function List() {
           tag="Signals"
           title={
             <>
-              Notifi<span className="text-primary">cations</span>
+              Notifi<span className="text-primary-ink">cations</span>
             </>
           }
           meta={<span className="font-mono text-xs uppercase tracking-widest">{unread} unread</span>}
@@ -115,7 +115,7 @@ function List() {
                   {invitationPlayerId ? (
                     <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-6', !n.is_read && 'bg-primary/10')}>
                       <div className="flex items-start gap-4">
-                        <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                        <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary-ink')} aria-hidden />
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">{kind.label} · {timeAgo(n.created_at)}</span>
                           <span className={cn(!n.is_read && 'font-semibold')}>{n.message}</span>
@@ -174,7 +174,7 @@ function List() {
                         !n.is_read && 'bg-primary/10',
                       )}
                     >
-                      <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                      <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary-ink')} aria-hidden />
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest opacity-70">
                           {!n.is_read ? <span className="size-2 rounded-full bg-primary" aria-label="Unread" /> : null}

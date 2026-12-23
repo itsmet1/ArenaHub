@@ -57,7 +57,7 @@ export function Watch() {
             {channel?.match ? (
               <Link
                 to={`/tournaments/${channel.match.tournament_id}?tab=fixtures`}
-                className="flex w-fit items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
+                className="flex w-fit items-center gap-2 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink"
               >
                 <Trophy className="size-4" aria-hidden />
                 {channel.match.home_team} vs {channel.match.away_team} · {channel.match.round_name} · {channel.match.tournament_name}
@@ -96,7 +96,7 @@ export function Watch() {
                 <Stat label="Audio" value={st?.audio_codec ?? '—'} />
               </dl>
               {st?.recording ? (
-                <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-primary">
+                <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-primary-ink">
                   <span className="size-2 animate-blink rounded-full bg-primary" aria-hidden /> Recording for replay
                 </span>
               ) : null}
@@ -154,7 +154,7 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
   return (
     <div className="flex flex-col gap-1 bg-foreground p-3">
       <dt className="font-mono text-[10px] uppercase tracking-widest opacity-60">{label}</dt>
-      <dd className={cn('display text-3xl', accent && 'text-primary')}>{value}</dd>
+      <dd className={cn('display text-3xl', accent && 'text-primary-ink')}>{value}</dd>
     </div>
   )
 }

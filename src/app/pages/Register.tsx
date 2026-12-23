@@ -38,7 +38,7 @@ export function Register() {
       tag="Create account"
       title={
         <>
-          Join the <span className="text-primary">arena</span>
+          Join the <span className="text-primary-ink">arena</span>
         </>
       }
       kicker="Watch and follow matches, join a team as a player, or register a team as its captain. Organizer and scorer accounts are given out by an admin."

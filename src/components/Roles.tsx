@@ -84,7 +84,7 @@ export function Roles() {
                   <RIcon className={cn('size-6', selected && 'text-primary')} aria-hidden />
                   <span className="display text-4xl md:text-5xl">{r.name}</span>
                 </span>
-                <span className={cn('relative px-4 font-mono text-xs', selected ? 'text-primary' : 'opacity-50')}>
+                <span className={cn('relative px-4 font-mono text-xs', selected ? 'text-primary' : 'opacity-60')}>
                   {r.can.length} perms
                 </span>
               </button>

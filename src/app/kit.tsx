@@ -80,7 +80,7 @@ export function Container({ children, className }: { children: ReactNode; classN
 export function Loading({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-3 py-10 font-mono text-xs uppercase tracking-widest">
-      <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> {label}
+      <Loader2 className="size-4 animate-spin text-primary-ink" aria-hidden /> {label}
     </div>
   )
 }
@@ -110,11 +110,11 @@ const STATUS_STYLE: Record<TournamentStatus | TeamStatus | Match['status'], stri
   completed: 'border-foreground bg-foreground text-background',
   pending: 'border-dashed border-foreground',
   approved: 'border-foreground bg-foreground text-background',
-  rejected: 'border-primary text-primary line-through',
+  rejected: 'border-primary text-primary-ink line-through',
   changes_requested: 'border-accent bg-accent text-accent-foreground',
   scheduled: 'border-foreground/40',
   live: 'border-primary bg-primary text-primary-foreground',
-  finished: 'border-dashed border-primary text-primary',
+  finished: 'border-dashed border-primary text-primary-ink',
 }
 
 export function StatusBadge({
@@ -168,7 +168,7 @@ export function ConfirmButton({
         variant="ghost"
         disabled={disabled}
         onClick={() => setAsking(true)}
-        className={cn('text-primary', tone === 'dark' ? 'hover:bg-background/10' : 'hover:bg-foreground/10')}
+        className={cn('text-primary-ink', tone === 'dark' ? 'hover:bg-background/10' : 'hover:bg-foreground/10')}
       >
         {icon}
         {label}

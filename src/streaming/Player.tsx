@@ -60,7 +60,7 @@ export function ScoreOverlay({ sb, className }: { sb: Scoreboard; className?: st
         <span className="flex min-w-0 items-center gap-2 bg-foreground px-2.5 py-1.5 uppercase text-background sm:gap-3 sm:px-4 sm:py-2">
           {sb.home_team || 'Home'}
           <span
-            className="flex text-base text-primary sm:text-xl md:text-2xl"
+            className="flex text-base text-primary-ink sm:text-xl md:text-2xl"
             aria-live="polite"
             aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
           >
@@ -257,7 +257,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
       {showVideo && state !== 'playing' ? (
         <div className="absolute inset-0 grid place-items-center bg-foreground/60" aria-live="polite">
           <span className="flex items-center gap-3 font-mono text-xs uppercase tracking-widest">
-            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+            <Loader2 className="size-4 animate-spin text-primary-ink" aria-hidden />
             {state === 'buffering' ? 'Buffering' : vod ? 'Loading replay' : 'Connecting to stream'}
           </span>
         </div>
@@ -268,7 +268,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
         {vod ? (
           <span className="pointer-events-auto flex items-center gap-2 bg-accent px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-accent-foreground">
             Replay · {new Date(vod.start).toLocaleString()}
-            <button type="button" onClick={onExitVod} aria-label="Back to live" className="hover:text-primary">
+            <button type="button" onClick={onExitVod} aria-label="Back to live" className="hover:text-primary-ink">
               <X className="size-4" aria-hidden />
             </button>
           </span>
@@ -347,7 +347,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
 
 function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="p-2 transition-colors hover:text-primary">
+    <button type="button" aria-label={label} onClick={onClick} className="p-2 transition-colors hover:text-primary-ink">
       {children}
     </button>
   )

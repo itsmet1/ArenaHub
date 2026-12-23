@@ -34,7 +34,7 @@ function List() {
           tag="Your tournaments"
           title={
             <>
-              Follow<span className="text-primary">ing</span>
+              Follow<span className="text-primary-ink">ing</span>
             </>
           }
           meta={<span className="opacity-70">Fixtures, live matches, results and champions reach your notifications.</span>}
@@ -59,7 +59,7 @@ function List() {
                   <span className="font-mono text-[10px] uppercase tracking-widest opacity-60">
                     {t.category} · {sportLabel(t.sport)} · {FORMAT_LABEL[t.format]}
                   </span>
-                  <Link to={`/tournaments/${t.id}`} className="group flex items-center gap-2 hover:text-primary">
+                  <Link to={`/tournaments/${t.id}`} className="group flex items-center gap-2 hover:text-primary-ink">
                     <span className="display truncate text-3xl md:text-4xl">{t.name}</span>
                     <ArrowUpRight className="size-5 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
                   </Link>
@@ -88,7 +88,7 @@ function WhatsNext({ t, matches }: { t: Tournament; matches: Match[] }) {
   const live = matches.find((m) => m.status === 'live')
   if (live) {
     return (
-      <Link to={`/matches/${live.id}`} className="flex items-center gap-1.5 font-semibold text-primary hover:underline">
+      <Link to={`/matches/${live.id}`} className="flex items-center gap-1.5 font-semibold text-primary-ink hover:underline">
         <Radio className="size-4" aria-hidden /> Live now: {pair(live)}
       </Link>
     )
@@ -97,14 +97,14 @@ function WhatsNext({ t, matches }: { t: Tournament; matches: Match[] }) {
     const champion = matches.flatMap((m) => [m.home_team, m.away_team]).find((x) => x?.id === t.champion_team_id)
     return champion ? (
       <span className="flex items-center gap-1.5">
-        <Trophy className="size-4 text-primary" aria-hidden /> Champion: <strong>{champion.name}</strong>
+        <Trophy className="size-4 text-primary-ink" aria-hidden /> Champion: <strong>{champion.name}</strong>
       </span>
     ) : null
   }
   const next = matches.filter(playable).sort(byKickoff)[0]
   if (next) {
     return (
-      <Link to={`/matches/${next.id}`} className="hover:text-primary hover:underline">
+      <Link to={`/matches/${next.id}`} className="hover:text-primary-ink hover:underline">
         Next: {pair(next)} · {roundLabel(next)} · {formatWhen(next.scheduled_at)}
       </Link>
     )

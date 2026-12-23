@@ -177,9 +177,9 @@ function Detail({
       <Container className="gap-6">
         {t.hidden_at ? (
           <div role="status" className="flex items-start gap-3 border-2 border-primary bg-primary/10 px-4 py-3">
-            <EyeOff className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+            <EyeOff className="mt-0.5 size-5 shrink-0 text-primary-ink" aria-hidden />
             <div className="flex flex-col gap-1">
-              <strong className="font-mono text-xs uppercase tracking-widest text-primary">
+              <strong className="font-mono text-xs uppercase tracking-widest text-primary-ink">
                 Hidden by an admin {timeAgo(t.hidden_at).toLowerCase()}
               </strong>
               <span>{t.hidden_reason}</span>
@@ -211,7 +211,7 @@ function Detail({
             <StatusBadge status={myTeam.status} />
             {myTeam.review_note ? <span className="text-sm opacity-80">“{myTeam.review_note}”</span> : null}
             {['pending', 'changes_requested'].includes(myTeam.status) && t.status === 'registration_open' ? (
-              <Link to={`/teams/${myTeam.id}/edit`} className="ml-auto flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary">
+              <Link to={`/teams/${myTeam.id}/edit`} className="ml-auto flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink">
                 <Pencil className="size-3.5" aria-hidden /> Edit registration
               </Link>
             ) : null}

@@ -142,7 +142,7 @@ function Form() {
           tag="New tournament"
           title={
             <>
-              Set up the <span className="text-primary">arena</span>
+              Set up the <span className="text-primary-ink">arena</span>
             </>
           }
         />

@@ -73,6 +73,8 @@ ArenaHub/
 ├── media/mediamtx.yml          media server configuration (development)
 ├── deploy/                     production examples: nginx (HTTPS), MediaMTX (TURN)
 ├── e2e/                        Playwright browser tests (all roles, end to end)
+│   ├── app.spec.ts             every role end to end, the case study run
+│   └── a11y.spec.ts            accessibility (axe) and phone-width checks of 29 pages, keyboard-only run
 ├── loadtest/                   live_match.py: many viewers on one live match (see its README)
 ├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests
 └── docs/                       plan, design notes, this architecture folder

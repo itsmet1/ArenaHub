@@ -108,7 +108,7 @@ function Console() {
     <Page className="pb-28">
       <Container className="max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-widest">
-          <Link to={`/tournaments/${m.tournament_id}?tab=fixtures`} className="flex items-center gap-1 hover:text-primary">
+          <Link to={`/tournaments/${m.tournament_id}?tab=fixtures`} className="flex items-center gap-1 hover:text-primary-ink">
             {m.tournament_name} · {roundLabel(m)} <ArrowUpRight className="size-3" aria-hidden />
           </Link>
           <SyncState connected={connected} offline={queue.offline} pending={queue.pending.length} />
@@ -124,7 +124,7 @@ function Console() {
               {m.home_team?.name ?? 'TBD'}
               {cricket ? <span className="block font-mono text-xs tracking-widest opacity-80">{scoreText(cricket.figures.home)}</span> : null}
             </span>
-            <span className="display px-2 text-6xl text-primary tabular-nums md:text-7xl" aria-live="polite" data-testid="console-score">
+            <span className="display px-2 text-6xl text-primary-ink tabular-nums md:text-7xl" aria-live="polite" data-testid="console-score">
               {home}–{away}
             </span>
             <span className="text-lg font-bold uppercase leading-tight md:text-2xl">
@@ -361,7 +361,7 @@ function ClockBar({ m, seconds, busy, controls, onRun }: { m: MatchLive; seconds
   return (
     <div className="flex flex-wrap items-center justify-center gap-2 border-t border-background/20 pt-3">
       <span className="flex items-center gap-2 font-mono text-2xl font-bold tabular-nums" data-testid="console-clock">
-        <Timer className="size-5 text-primary" aria-hidden /> {formatMatchClock(seconds)}
+        <Timer className="size-5 text-primary-ink" aria-hidden /> {formatMatchClock(seconds)}
       </span>
       {!controls ? null : m.clock_running ? (
         <Btn variant="primary" disabled={busy} onClick={() => onRun(() => matchesApi.clock(m.id, { action: 'stop' }, m.version))}>
@@ -402,7 +402,7 @@ function PlayerSheet({ title, players, onPick, onClose }: { title: string; playe
       <div className="flex max-h-[80vh] w-full max-w-md flex-col gap-3 overflow-y-auto bg-background p-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <span className="font-mono text-xs font-bold uppercase tracking-widest">{title}</span>
-          <button type="button" aria-label="Cancel" onClick={onClose} className="hover:text-primary">
+          <button type="button" aria-label="Cancel" onClick={onClose} className="hover:text-primary-ink">
             <X className="size-5" aria-hidden />
           </button>
         </div>

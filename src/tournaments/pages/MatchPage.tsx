@@ -60,7 +60,7 @@ export function MatchPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to={`/tournaments/${m.tournament_id}?tab=fixtures`}
-            className="flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary"
+            className="flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink"
           >
             <Trophy className="size-3.5" aria-hidden /> {m.tournament_name} · {roundLabel(m)}
           </Link>
@@ -101,7 +101,7 @@ export function MatchPage() {
           <section className="flex flex-col gap-3" aria-label="Stream">
             <div className="flex items-center justify-between">
               <h2 className="display text-3xl">Watch</h2>
-              <Link to={`/live/${stream.slug}`} className="flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary">
+              <Link to={`/live/${stream.slug}`} className="flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-widest hover:text-primary-ink">
                 {stream.title} <ArrowUpRight className="size-3.5" aria-hidden />
               </Link>
             </div>
@@ -142,7 +142,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
             {balls != null ? ` (${oversText(balls)})` : ''}
           </span>
         ) : null}
-        {won && knockoutDraw && !cricket ? <span className="block font-mono text-[10px] tracking-widest text-primary">won on penalties</span> : null}
+        {won && knockoutDraw && !cricket ? <span className="block font-mono text-[10px] tracking-widest text-primary-ink">won on penalties</span> : null}
       </span>
     )
   }
@@ -163,7 +163,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
         {team('home')}
         <span
-          className={cn('display px-2 text-7xl tabular-nums md:text-9xl', started ? 'text-primary' : 'text-4xl opacity-60 md:text-6xl')}
+          className={cn('display px-2 text-7xl tabular-nums md:text-9xl', started ? 'text-primary-ink' : 'text-4xl opacity-60 md:text-6xl')}
           aria-live="polite"
           data-testid="match-score"
         >
@@ -172,7 +172,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
         {team('away')}
       </div>
       {m.live_text ? (
-        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary" data-testid="live-text">
+        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary-ink" data-testid="live-text">
           {m.live_text}
         </p>
       ) : null}
@@ -194,7 +194,7 @@ function Scoreboard({ m }: { m: MatchLive }) {
         </ol>
       ) : null}
       {m.result_text ? (
-        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary" data-testid="result-text">
+        <p className="font-mono text-sm font-bold uppercase tracking-widest text-primary-ink" data-testid="result-text">
           {m.result_text}
         </p>
       ) : null}

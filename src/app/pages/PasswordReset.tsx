@@ -33,14 +33,14 @@ export function ForgotPassword() {
       tag="Password reset"
       title={
         <>
-          Forgot your <span className="text-primary">password?</span>
+          Forgot your <span className="text-primary-ink">password?</span>
         </>
       }
       kicker="Enter your account's email and we'll send a link to choose a new password. The link works once and expires in 30 minutes."
     >
       {sent ? (
         <div className="flex flex-col gap-4" role="status">
-          <MailCheck className="size-8 text-primary" aria-hidden />
+          <MailCheck className="size-8 text-primary-ink" aria-hidden />
           <p className="text-lg font-semibold">{sent}</p>
           <p className="text-sm opacity-70">Check your inbox (and spam folder). Nothing arrived? You can ask again in a few minutes.</p>
           <Link to="/login" className="font-semibold underline underline-offset-4">
@@ -94,7 +94,7 @@ export function ResetPassword() {
       tag="Password reset"
       title={
         <>
-          Choose a new <span className="text-primary">password</span>
+          Choose a new <span className="text-primary-ink">password</span>
         </>
       }
       kicker="After this, you'll be signed out on every device and can sign in with the new password."
