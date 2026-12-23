@@ -100,11 +100,11 @@ def test_a_hidden_tournament_disappears_for_everyone_else(client, users, media):
     assert client.get(f"{API}/teams/{team_id}", headers=users["cap1"]).status_code == 200
     assert client.get(f"{API}/teams/{team_id}", headers=users["viewer"]).status_code == 404
 
-    # The assigned scorer loses the match until it's unhidden.
+    # The assigned scorer loses the match until it's unhidden: to them it doesn't exist.
     assert client.get(f"{API}/matches/assigned", headers=users["scorer"]).json() == []
-    assert post(client, users, m["id"], "start").status_code == 403
+    assert post(client, users, m["id"], "start").status_code == 404
     r = client.post(f"{API}/matches/{m['id']}/result", json={"home_score": 1, "away_score": 0}, headers=users["scorer"])
-    assert r.status_code == 403
+    assert r.status_code == 404
     assert client.get(f"{API}/channels/linkable-matches", headers=users["scorer"]).json() == []
 
     # Live updates: only the organizer and admins may subscribe.

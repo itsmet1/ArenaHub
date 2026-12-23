@@ -140,7 +140,7 @@ def may_link(user: User, m: Match) -> bool:
 
 def resolve_match(db: Session, user: User, match_id: int) -> Match:
     m = db.get(Match, match_id)
-    if m is None:
+    if m is None or not can_view(user, m.tournament):  # a draft's or hidden tournament's match
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Match not found")
     if m.is_bye:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A bye isn't played, so it can't be streamed")

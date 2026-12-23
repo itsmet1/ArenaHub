@@ -154,8 +154,8 @@ def test_who_may_read_the_log(client, users):
     url = f"{API}/tournaments/{t['id']}/audit-log"
     assert [e["action"] for e in client.get(url, headers=users["org"]).json()] == ["tournament.created"]
     assert client.get(url, headers=users["admin"]).status_code == 200
-    for who in ("org2", "viewer", "cap1"):
-        assert client.get(url, headers=users[who]).status_code == 403, who
+    for who in ("org2", "viewer", "cap1"):  # still a draft: to them it doesn't exist
+        assert client.get(url, headers=users[who]).status_code == 404, who
     assert client.get(url).status_code == 401
 
 

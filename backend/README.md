@@ -293,7 +293,15 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 Every check runs on the server; the UI hiding a button is never the only protection.
 
 - **Roles and visibility**: `app/security.py` (sign-in, role guards) and `app/services/moderation.py`
-  (drafts and hidden tournaments are visible only to the organizer and admins).
+  (drafts and hidden tournaments are visible only to the organizer and admins). To everyone else such a
+  tournament, its matches and its audit log answer exactly like a made-up id (usually `404`), for reads
+  and writes alike, so probing ids can't reveal that one exists. Being allowed to see a tournament but
+  not to manage it gives `403`.
+- **Permission tests**: `tests/test_permissions.py` lists every endpoint with who may call it, then
+  calls each one as a visitor, a disabled account, a viewer, a player, two captains, two scorers, two
+  organizers and an admin. Refused calls must give the right status and leave every database row
+  untouched; allowed ones must succeed. It also checks hidden and draft tournaments look missing, and
+  fails if an endpoint is added without a row in its table.
 - **Sign-in limits** (`app/services/rate_limit.py`): 5 wrong passwords per account and 50 per address in 15
   minutes, 20 sign-ups per address an hour, 3 reset emails per address an hour.
 - **Write limits** (`app/middleware.py`): every POST/PUT/PATCH/DELETE under `/api/v1` counts towards a

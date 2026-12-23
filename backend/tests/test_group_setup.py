@@ -1,5 +1,5 @@
 """Groups format, step 1: creating a groups tournament and changing its group settings."""
-from conftest import create_tournament, setup_with_teams
+from conftest import create_tournament, open_registration, setup_with_teams
 
 
 def test_groups_get_defaults(client, users):
@@ -60,6 +60,9 @@ def test_group_settings_only_for_the_groups_format(client, users):
 
 def test_only_the_organizer_changes_group_settings(client, users):
     t = create_tournament(client, users["org"], fmt="groups")
+    r = client.patch(f"/api/v1/tournaments/{t['id']}", json={"group_count": 3}, headers=users["cap1"])
+    assert r.status_code == 404  # a draft: to a captain it doesn't exist yet
+    open_registration(client, users["org"], t["id"])
     r = client.patch(f"/api/v1/tournaments/{t['id']}", json={"group_count": 3}, headers=users["cap1"])
     assert r.status_code == 403
 

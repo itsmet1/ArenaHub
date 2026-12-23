@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Role, TeamStatus, Tournament, TournamentFollow, User
 from ..schemas import TournamentOut
+from ..services.moderation import can_view
 
 
 def get_tournament_or_404(db: Session, tournament_id: int) -> Tournament:
@@ -23,6 +24,9 @@ def is_owner(user: User | None, tournament: Tournament | None) -> bool:
 
 def require_owner(user: User, tournament: Tournament) -> None:
     if not is_owner(user, tournament):
+        # A draft or hidden tournament must look the same as one that doesn't exist.
+        if not can_view(user, tournament):
+            raise HTTPException(404, "Tournament not found")
         raise HTTPException(403, "Only this tournament's organizer can do this")
 
 

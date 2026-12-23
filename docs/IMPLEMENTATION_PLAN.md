@@ -573,7 +573,8 @@ Each sprint = 2 weeks, ends with a demo.
 **Demo**: full Case Study scenario with live stream.
 
 ### Sprint 6 (Weeks 11–12) — Hardening & release
-- [ ] Playwright E2E for case study; permission 403 matrix tests; load test
+- [x] Permission matrix tests: every endpoint × 11 kinds of caller, refused calls change nothing, hidden and draft tournaments answer like missing ones (fixed: they used to answer 403, revealing they exist)
+- [ ] Playwright E2E for case study; load test
 - [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
 - [ ] Accessibility pass, mobile QA
 - [ ] Deploy staging + production; seed demo data

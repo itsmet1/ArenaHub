@@ -150,8 +150,7 @@ def enter_result(
 ):
     """Only the assigned scorer (or the tournament's organizer) can enter a result."""
     m = get_match_or_404(db, match_id)
-    if not scoring.may_score(user, m):
-        raise HTTPException(403, "You're not assigned to this match")
+    scoring.require_scorer(user, m)
     if m.status in (MatchStatus.live, MatchStatus.finished):
         raise HTTPException(409, "This match is being scored live. Finish it and confirm the result instead.")
     was_completed = m.status == MatchStatus.completed

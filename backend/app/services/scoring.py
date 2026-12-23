@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Match, MatchEvent, MatchStatus, Player, Role, TournamentStatus, User
 from . import cricket
+from .moderation import can_view
 from .sports import CRICKET, PERIOD, SportRules, rules_for
 
 
@@ -43,6 +44,8 @@ def may_score(user: Optional[User], m: Match) -> bool:
 
 
 def require_scorer(user: User, m: Match) -> None:
+    if not can_view(user, m.tournament):  # a draft's or hidden tournament's match doesn't exist
+        raise HTTPException(404, "Match not found")
     if not may_score(user, m):
         raise HTTPException(403, "You're not assigned to score this match")
 

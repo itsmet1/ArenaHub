@@ -61,13 +61,18 @@ def test_only_organizers_create_tournaments(client, users):
 
 def test_other_organizer_cannot_manage_my_tournament(client, users):
     t = create_tournament(client, users["org"])
+    # While it's a draft, another organizer can't even tell it exists.
     r = client.patch(f"/api/v1/tournaments/{t['id']}/status", json={"status": "registration_open"},
                      headers=users["org2"])
-    assert r.status_code == 403
+    assert r.status_code == 404
     # Admin can
     r = client.patch(f"/api/v1/tournaments/{t['id']}/status", json={"status": "registration_open"},
                      headers=users["admin"])
     assert r.status_code == 200
+    # Once it's public, the other organizer sees it but still can't manage it.
+    r = client.patch(f"/api/v1/tournaments/{t['id']}/status", json={"status": "registration_closed"},
+                     headers=users["org2"])
+    assert r.status_code == 403
 
 
 def test_drafts_hidden_from_public(client, users):
