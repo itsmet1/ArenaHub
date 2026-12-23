@@ -393,6 +393,9 @@ through the REST API, so permissions live in one place. Commits are detected wit
 watches. The hub is in-process: with several API servers, fan out through Redis pub/sub.
 
 ## Production notes
+- The ready-made setup is Docker Compose: [`deploy/README.md`](../deploy/README.md). It runs this API in
+  [`Dockerfile`](Dockerfile), migrating on start. The first admin on an empty site comes from
+  `python -m app.make_admin <email>` after that person signs up.
 - Reverse proxies must pass WebSocket upgrades for `/api/v1/ws` (nginx: `proxy_set_header Upgrade $http_upgrade;
   proxy_set_header Connection "upgrade";`).
 - Serve everything from one HTTPS origin; the browser then never mixes http media into an https page.

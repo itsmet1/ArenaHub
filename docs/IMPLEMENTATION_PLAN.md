@@ -578,7 +578,8 @@ Each sprint = 2 weeks, ends with a demo.
 - [x] Load test (`loadtest/live_match.py`): 200 viewers on one live match see each goal in 0.4 s (p50), 0.6 s (p95); fixed two deadlocks it found (database session clean-up and responses waiting for worker threads)
 - [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
 - [x] Accessibility pass, mobile QA (`e2e/a11y.spec.ts`): an axe-core WCAG 2.1 AA scan of 29 pages for every role, on desktop and a 390 px phone, with no sideways scrolling allowed, plus a keyboard-only run (skip link, sign in, the menu, approving a team, the scorer's Start match). Fixed 144 low-contrast texts (a darker orange for text on light backgrounds), 56 controls whose spoken name didn't match the visible text, tables that scrolled without keyboard access, and four phone layouts that were wider than the screen (the score entry form, the home page title and table, the admin users table)
-- [ ] Deploy staging + production; seed demo data
+- [x] Deployment kit (`deploy/README.md`): Docker Compose with PostgreSQL, the API, MediaMTX and Caddy (automatic HTTPS, same headers and CSP as the nginx example); the API migrates on start; `python -m app.make_admin` for the first admin; `deploy/smoke_test.py` checks a running site from outside, including an RTMP stream played back as HLS; CI builds the whole stack and runs it on every push
+- [ ] Deploy to a server and seed demo data (waiting on the choice of host)
 - [ ] Docs: README, API docs (OpenAPI), user guide per role, final report & presentation
 - [ ] Stretch if time: AI helper (read-only recaps/Q&A)
 **Demo**: final presentation on production URL.

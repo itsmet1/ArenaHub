@@ -14,7 +14,7 @@ CSE 3422 Software Engineering Laboratory project, United International Universit
 | `backend/` | API: FastAPI, SQLAlchemy, Alembic (SQLite by default, PostgreSQL supported). See [backend/README.md](backend/README.md) |
 | `media/` | MediaMTX media server config (the binary is downloaded separately) |
 | `e2e/` | Playwright browser tests |
-| `deploy/` | Example production configs (nginx with HTTPS, MediaMTX with TURN) |
+| `deploy/` | Production: Docker Compose with automatic HTTPS, smoke test, nginx alternative. See [deploy/README.md](deploy/README.md) |
 | `docs/` | [Database and architecture](docs/architecture/README.md) (ERD, schema, system diagram, repository structure), [implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design notes](docs/DESIGN.md) |
 
 ## Run it locally

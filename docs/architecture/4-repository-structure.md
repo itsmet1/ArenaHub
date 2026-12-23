@@ -71,12 +71,15 @@ ArenaHub/
 │   └── tests/                  pytest, one file per feature area
 │
 ├── media/mediamtx.yml          media server configuration (development)
-├── deploy/                     production examples: nginx (HTTPS), MediaMTX (TURN)
+├── deploy/                     production: README (how to deploy), Caddyfile, MediaMTX for Docker,
+│                               settings example, smoke_test.py; nginx and MediaMTX examples without Docker
+├── Dockerfile                  web image: builds the app, serves it with Caddy (HTTPS)
+├── docker-compose.prod.yml     the production stack: db, api, mediamtx, web
 ├── e2e/                        Playwright browser tests (all roles, end to end)
 │   ├── app.spec.ts             every role end to end, the case study run
 │   └── a11y.spec.ts            accessibility (axe) and phone-width checks of 29 pages, keyboard-only run
 ├── loadtest/                   live_match.py: many viewers on one live match (see its README)
-├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests
+├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests, production containers
 └── docs/                       plan, design notes, this architecture folder
 ```
 

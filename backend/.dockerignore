@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+tests/
+*.db
+.env
+.env.*
+*.txt
+!requirements.txt
+README.md

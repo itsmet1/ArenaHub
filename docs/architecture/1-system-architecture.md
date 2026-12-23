@@ -18,7 +18,7 @@ flowchart LR
     end
 
     subgraph Server["ArenaHub server"]
-        RP["Web server / reverse proxy<br/>Vite (dev) · nginx (production)<br/>one HTTPS origin"]
+        RP["Web server / reverse proxy<br/>Vite (dev) · Caddy (production)<br/>one HTTPS origin"]
         subgraph API["FastAPI application (backend/app)"]
             R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws · admin"]
             S["Services<br/>fixtures · standings · scoring · sport rules · stats<br/>sessions · mailer · notifications · rate limits · media client<br/>audit log · moderation"]
@@ -146,19 +146,22 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    U["Users (browser / phone)"] -- "HTTPS 443" --> N["nginx<br/>TLS, static files (dist/),<br/>/api → :8000, /media → MediaMTX"]
-    E["Encoders"] -- "RTMP 1935 · SRT 8890" --> MX
-    U -- "WebRTC media UDP 8189" --> MX
-    N --> A["uvicorn + FastAPI :8000"]
-    N --> MX["MediaMTX<br/>:8889 WebRTC · :8888 HLS · :9996 replays<br/>(localhost only)"]
-    A --> P[("PostgreSQL :5432")]
+    U["Users (browser / phone)"] -- "HTTPS 443" --> W["web: Caddy<br/>automatic HTTPS, the built app,<br/>/api → api, /media → mediamtx"]
+    E["Encoders (OBS, phones)"] -- "RTMP 1935 · SRT 8890" --> MX
+    U -- "WebRTC media 8189" --> MX
+    W --> A["api: uvicorn + FastAPI<br/>(one process; migrates on start)"]
+    W --> MX["mediamtx<br/>WebRTC · HLS · replays<br/>(HTTP only inside Docker)"]
+    A --> P[("db: PostgreSQL 17")]
     MX -- "auth hook" --> A
-    MX --> T["TURN server (coturn)<br/>for strict NATs"]
+    MX -. "optional" .-> T["TURN server (coturn)<br/>for strict NATs"]
 ```
 
-Example configurations: [`deploy/nginx.conf.example`](../../deploy/nginx.conf.example),
-[`deploy/mediamtx.production.yml`](../../deploy/mediamtx.production.yml). In development the Vite dev
-server plays nginx's role (`vite.config.ts`).
+One server runs four containers with Docker Compose ([`docker-compose.prod.yml`](../../docker-compose.prod.yml)).
+Only Caddy and the media ports are reachable from outside. Steps, ports and upkeep are in
+[`deploy/README.md`](../../deploy/README.md); every push builds the stack in CI and checks it from the outside
+([`deploy/smoke_test.py`](../../deploy/smoke_test.py)). Without containers, [`deploy/nginx.conf.example`](../../deploy/nginx.conf.example)
+and [`deploy/mediamtx.production.yml`](../../deploy/mediamtx.production.yml) do the same with nginx. In development the Vite dev
+server plays Caddy's role (`vite.config.ts`).
 
 ## Security design
 

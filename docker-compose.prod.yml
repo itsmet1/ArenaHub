@@ -1,0 +1,87 @@
+# ArenaHub in production on one server: PostgreSQL, the API, MediaMTX and the web app (Caddy, HTTPS).
+#
+#   cp deploy/production.env.example .env      # then fill it in
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Full steps, ports and upkeep: deploy/README.md.
+name: arenahub
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: arenahub
+      POSTGRES_USER: arenahub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arenahub -d arenahub"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    image: arenahub-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ARENAHUB_ENV: production
+      ARENAHUB_DATABASE_URL: postgresql+psycopg://arenahub:${POSTGRES_PASSWORD}@db:5432/arenahub
+      ARENAHUB_SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ARENAHUB_APP_BASE_URL: https://${DOMAIN:?set DOMAIN in .env}
+      ARENAHUB_CORS_ORIGINS: '["https://${DOMAIN}"]'
+      ARENAHUB_MEDIAMTX_API_URL: http://mediamtx:9997
+      ARENAHUB_MEDIAMTX_PLAYBACK_URL: http://mediamtx:9996
+      ARENAHUB_PUBLIC_RTMP_URL: rtmp://${DOMAIN}:1935/live
+      ARENAHUB_PUBLIC_SRT_HOST: srt://${DOMAIN}:8890
+      # Password reset emails. Without SMTP_HOST the reset link is only written to the API log.
+      ARENAHUB_SMTP_HOST: ${SMTP_HOST:-}
+      ARENAHUB_SMTP_PORT: ${SMTP_PORT:-587}
+      ARENAHUB_SMTP_USERNAME: ${SMTP_USERNAME:-}
+      ARENAHUB_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      ARENAHUB_SMTP_FROM: ${SMTP_FROM:-ArenaHub <no-reply@arenahub.local>}
+      ARENAHUB_SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+    # No ports: only the web container talks to the API.
+
+  mediamtx:
+    image: bluenviron/mediamtx:1.22.1
+    restart: unless-stopped
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: ${PUBLIC_IP:-}
+    volumes:
+      - ./deploy/mediamtx.docker.yml:/mediamtx.yml:ro
+      - recordings:/recordings
+    ports:
+      - "1935:1935"           # RTMP from OBS and phone apps
+      - "8890:8890/udp"       # SRT
+      - "8189:8189/udp"       # WebRTC media
+      - "8189:8189/tcp"       # WebRTC media where UDP is blocked
+    # The control API (9997) and the HTTP services stay inside the Compose network.
+
+  web:
+    build: .
+    image: arenahub-web
+    restart: unless-stopped
+    depends_on:
+      - api
+      - mediamtx
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"               # certificate checks and the redirect to https
+      - "443:443"
+      - "443:443/udp"         # HTTP/3
+    volumes:
+      - caddy-data:/data      # certificates: keep this volume, or Let's Encrypt limits may bite
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  recordings:
+  caddy-data:
+  caddy-config:

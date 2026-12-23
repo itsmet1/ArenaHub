@@ -1,0 +1,75 @@
+# ArenaHub on one origin: the app, the API, live updates (WebSocket) and video.
+# Caddy gets and renews the HTTPS certificate for {$DOMAIN} by itself (ports 80 and 443 must be open).
+# Used by the web container (Dockerfile, docker-compose.prod.yml). The same rules as
+# deploy/nginx.conf.example, for hosts that already run nginx.
+#
+# Environment: DOMAIN (required), API_UPSTREAM / MEDIA_HOST / SITE_ROOT (defaults fit Docker Compose).
+{
+	# Only matters for DOMAIN=localhost (the CI smoke test): Caddy's own certificate authority
+	# is used, and there is no system trust store to install it into.
+	skip_install_trust
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Nothing the app sends is close to this; the API also refuses bodies over 1 MB.
+	request_body {
+		max_size 2MB
+	}
+
+	# API and live updates. Caddy passes WebSocket upgrades through and sets X-Forwarded-For to the
+	# real client address (ignoring any the client sent), which the API's rate limits use.
+	handle /api/* {
+		reverse_proxy {$API_UPSTREAM:api:8000}
+	}
+
+	# MediaMTX. It answers with root-relative Locations (WHIP/WHEP sessions, HLS cookie check),
+	# so they are put back under the prefix.
+	handle_path /media/webrtc/* {
+		reverse_proxy {$MEDIA_HOST:mediamtx}:8889 {
+			header_down Location ^/ /media/webrtc/
+		}
+	}
+	handle_path /media/hls/* {
+		reverse_proxy {$MEDIA_HOST:mediamtx}:8888 {
+			flush_interval -1
+			header_down Location ^/ /media/hls/
+		}
+	}
+	handle_path /media/playback/* {
+		reverse_proxy {$MEDIA_HOST:mediamtx}:9996 {
+			header_down Location ^/ /media/playback/
+		}
+	}
+
+	# The built app. Unknown paths fall back to index.html (client-side routes).
+	handle {
+		root * "{$SITE_ROOT:/srv}"
+
+		# Security headers for the web app. API responses set their own (app/middleware.py).
+		# The CSP allows Google Fonts, data:/blob: images (QR codes), blob: media and workers
+		# (hls.js), and same-origin fetches and WebSockets (/api, /media). If you point
+		# ARENAHUB_PUBLIC_WEBRTC_URL / _HLS_URL at another host, add it to connect-src and media-src.
+		# Camera and microphone stay allowed for this site: the Studio can broadcast from the browser.
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()"
+			-Server
+		}
+
+		# File names under /assets carry a content hash, so they can be cached for good;
+		# index.html is always checked again so a new release shows up at once.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+}
