@@ -280,6 +280,7 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 | `ARENAHUB_LIVE_WRITE_LIMIT_PER_MINUTE` | `600` | Live-scoring writes (events, undo, clock) per user per minute |
 | `ARENAHUB_GUEST_WRITE_LIMIT_PER_MINUTE` | `30` | Writes per minute from one address without a valid sign-in |
 | `ARENAHUB_MAX_BODY_BYTES` | `1000000` | Larger request bodies get 413 |
+| `ARENAHUB_MAX_CONCURRENT_REQUESTS` | `32` | Requests handled at once; the rest queue. Keep it below 40 (worker threads and database connections) |
 | `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
 | `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
 | `ARENAHUB_PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
@@ -402,4 +403,8 @@ watches. The hub is in-process: with several API servers, fan out through Redis 
   mobile networks; without it they fall back to HLS (viewers) or fail to publish (browser studio).
 - Never expose port 9997 (control API). It bypasses the auth hook by design.
 - Run uvicorn with `--proxy-headers --forwarded-allow-ips=127.0.0.1` behind nginx, or every visitor shares
-  the proxy's address and its write and sign-in limits.
+  the proxy's address and its write and sign-in limits. `--timeout-keep-alive 30` keeps connections open
+  across live updates.
+- One API process serves about 200 viewers on a busy live match with every goal on screen within a
+  second; see [`loadtest/README.md`](../loadtest/README.md). It runs at most `ARENAHUB_MAX_CONCURRENT_REQUESTS`
+  (32) requests at once and queues the rest, below its 40 worker threads and 40 database connections.

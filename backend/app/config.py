@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     write_limit_per_minute: int = 120
     live_write_limit_per_minute: int = 600
     guest_write_limit_per_minute: int = 30
+    # Requests handled at once (the rest queue). Keep it below both the 40 worker threads and the
+    # database pool (40 connections, see database.py), or a burst can deadlock them.
+    max_concurrent_requests: int = 32
     # Largest request body the API accepts (the biggest real one, a full squad, is a few KB).
     max_body_bytes: int = 1_000_000
 

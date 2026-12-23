@@ -14,7 +14,7 @@ from sqlalchemy.engine import Engine
 
 from .config import get_settings
 from .database import SessionLocal, engine
-from .middleware import RequestGuardMiddleware, SecurityHeadersMiddleware
+from .middleware import ConcurrencyLimitMiddleware, RequestGuardMiddleware, SecurityHeadersMiddleware
 from .migrations import migration_heads
 from .models import Channel
 from .realtime import hub
@@ -131,6 +131,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     # Outermost last: headers wrap everything (even 429s and errors), CORS lets browsers read a 429.
+    app.add_middleware(ConcurrencyLimitMiddleware)  # innermost: only requests that passed the guards wait
     app.add_middleware(RequestGuardMiddleware)
     app.add_middleware(
         CORSMiddleware,

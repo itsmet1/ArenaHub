@@ -64,7 +64,7 @@ ArenaHub/
 │   │   │   ├── rate_limit.py   sliding-window limiters (sign-in, sign-up, reset, writes)
 │   │   │   ├── mailer.py
 │   │   │   └── media.py        MediaMTX control-API client
-│   │   ├── middleware.py       security headers, body-size cap, write limits (429)
+│   │   ├── middleware.py       security headers, body-size cap, write limits (429), requests-in-flight cap
 │   │   ├── seed.py, demo_users.py   demo data
 │   │   └── migrations.py       startup schema check
 │   ├── alembic/versions/       database migrations 0001 … 0011
@@ -73,6 +73,7 @@ ArenaHub/
 ├── media/mediamtx.yml          media server configuration (development)
 ├── deploy/                     production examples: nginx (HTTPS), MediaMTX (TURN)
 ├── e2e/                        Playwright browser tests (all roles, end to end)
+├── loadtest/                   live_match.py: many viewers on one live match (see its README)
 ├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests
 └── docs/                       plan, design notes, this architecture folder
 ```

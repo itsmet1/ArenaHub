@@ -921,6 +921,143 @@ test('an admin hides a tournament, the organizer is told why, and the audit log 
   await org.api.dispose()
 })
 
+// The case study from start to finish, with every step done in the app the way each person would:
+// no API shortcuts. Each person has their own browser.
+test('case study: a knockout run in the app from the first click to the champion', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const NAME = 'Case Study Cup'
+  const depts = ['mech', 'eee', 'civil', 'arts'] // usernames are their email names (cs is cs_user)
+  const open = async (email: string | null, opts: Parameters<typeof browser.newContext>[0] = {}) => {
+    const ctx = await browser.newContext(opts)
+    const p = await ctx.newPage()
+    p.on('pageerror', (e) => consoleErrors.push(`${email ?? 'visitor'}: ${e.message}`))
+    if (email) await signIn(p, email)
+    return { ctx, p }
+  }
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+
+  // 1. The organizer creates the tournament and opens registration.
+  const org = await open('organizer@arenahub.dev')
+  await org.p.goto('/tournaments/new')
+  await org.p.getByLabel('Name').fill(NAME)
+  await org.p.getByRole('button', { name: 'Knockout' }).click()
+  await org.p.getByLabel('Max teams').fill('4')
+  await org.p.getByLabel('Min squad').fill('1')
+  await org.p.getByRole('button', { name: /create draft/i }).click()
+  await org.p.waitForURL(/\/tournaments\/\d+$/)
+  const path = new URL(org.p.url()).pathname
+  await org.p.getByRole('button', { name: 'Open registration' }).click()
+  await expect(org.p.getByRole('button', { name: 'Close registration' })).toBeVisible()
+
+  // 2. A student follows it from their phone.
+  const fan = await open('viewer@arenahub.dev', phone)
+  await fan.p.goto(path)
+  await fan.p.getByRole('button', { name: /^Follow, / }).click()
+  await expect(fan.p.getByRole('button', { name: /^Follow, / })).toHaveAttribute('aria-pressed', 'true')
+
+  // 3. Four department captains each build a team and enter it.
+  for (const dept of depts) {
+    const cap = await open(`${dept}@arenahub.dev`)
+    await cap.p.goto('/teams/new')
+    await cap.p.getByLabel('Team name').fill(`Case ${dept.toUpperCase()}`)
+    await cap.p.getByLabel('Player 1 username').fill(dept) // the captain plays too
+    await cap.p.getByRole('button', { name: /create team/i }).click()
+    await cap.p.waitForURL(/\/my-teams$/)
+    await cap.p.goto(`${path}/register`)
+    await cap.p.getByRole('button', { name: new RegExp(`Case ${dept}`, 'i') }).click()
+    await cap.p.getByRole('button', { name: /submit for approval/i }).click()
+    await cap.p.waitForURL(/tab=teams/)
+    await cap.ctx.close()
+  }
+
+  // 4. The organizer approves them, closes registration and makes the bracket.
+  await org.p.goto(`${path}?tab=teams`)
+  for (const dept of depts) {
+    const row = org.p.locator('li', { hasText: `Case ${dept.toUpperCase()}` }).first()
+    await row.getByRole('button', { name: 'Approve' }).click()
+    await expect(row).toContainText(/approved/i)
+  }
+  await org.p.goto(path) // the organizer's controls are on the overview
+  await org.p.getByRole('button', { name: 'Close registration' }).click()
+  await org.p.getByRole('button', { name: 'Generate fixtures' }).click()
+  await expect(org.p.getByRole('button', { name: 'Generate fixtures' })).toHaveCount(0)
+  await org.p.goto(`${path}?tab=fixtures`)
+  const rows = org.p.locator('li').filter({ has: org.p.getByRole('button', { name: /^(Manage|Close)$/ }) })
+  await expect(rows).toHaveCount(3) // two semi-finals and the final
+
+  // 5. The first semi-final gets the referee as its scorer.
+  const semi1 = rows.filter({ hasNotText: 'TBD' }).first()
+  const semi1Link = semi1.getByRole('link', { name: /^Match page: / })
+  const semi1Id = (await semi1Link.getAttribute('href'))!.split('/').pop()
+  const semi1Name = (await semi1Link.getAttribute('aria-label'))!.replace('Match page: ', '')
+  const [semi1Home] = semi1Name.split(' vs ')
+  await semi1.getByRole('button', { name: 'Manage' }).click()
+  await semi1.getByLabel('Scorer').selectOption({ label: 'Referee Hasan' })
+  await semi1.getByRole('button', { name: 'Save' }).click()
+  await expect(semi1.getByText(/^Saved\./)).toBeVisible()
+  await semi1.getByRole('button', { name: 'Close' }).click()
+
+  // 6. The referee scores it live from a phone while a visitor watches the match page.
+  const ref = await open('scorer@arenahub.dev', phone)
+  const watcher = await open(null, phone)
+  await watcher.p.goto(`/matches/${semi1Id}`)
+  await expect(watcher.p.getByTestId('match-score')).toHaveText('VS')
+  await ref.p.goto('/scorer')
+  await ref.p.locator('li', { hasText: NAME }).getByRole('link', { name: 'Score live' }).click()
+  await ref.p.waitForURL(new RegExp(`/scorer/matches/${semi1Id}$`))
+  await ref.p.getByRole('button', { name: 'Start match' }).click()
+  await expect(watcher.p.getByTestId('match-score')).toHaveText('0–0')
+  await ref.p.getByRole('button', { name: /^Goal for / }).first().click()
+  await ref.p.getByRole('dialog').getByRole('button', { name: /Captain/ }).click()
+  await expect(watcher.p.getByTestId('match-score')).toHaveText('1–0', { timeout: 3000 })
+  await ref.p.getByRole('button', { name: 'Finish match' }).click()
+  await ref.p.getByRole('button', { name: 'Yes, finish' }).click()
+  await expect(ref.p.getByText('Awaiting confirmation')).toBeVisible()
+
+  // 7. The organizer confirms it; the winner moves into the final.
+  await org.p.goto(`/matches/${semi1Id}`)
+  const confirm = org.p.getByRole('region', { name: 'Confirm result' })
+  await confirm.getByRole('button', { name: 'Confirm result' }).click()
+  await expect(org.p.getByText('Full time').first()).toBeVisible()
+  await expect(watcher.p.getByText('Full time').first()).toBeVisible()
+
+  // 8. The other semi-final and the final are entered from the fixture list.
+  const enter = async (match: ReturnType<typeof org.p.locator>, home: number, away: number) => {
+    // pin the row to its match: once played it is no longer "Scheduled"
+    const href = (await match.getByRole('link', { name: /^Match page: / }).getAttribute('href'))!
+    const row = rows.filter({ has: org.p.locator(`a[href="${href}"]`) })
+    await row.getByRole('button', { name: 'Manage' }).click()
+    const up = row.getByRole('button', { name: /^Increase .* score$/ })
+    for (let i = 0; i < home; i++) await up.first().click()
+    for (let i = 0; i < away; i++) await up.nth(1).click()
+    await row.getByRole('button', { name: 'Confirm result' }).click()
+    await expect(row).toContainText(`${home}–${away}`)
+  }
+  await org.p.goto(`${path}?tab=fixtures`)
+  const toPlay = () => rows.filter({ hasText: 'Scheduled' }).filter({ hasNotText: 'TBD' })
+  await expect(toPlay()).toHaveCount(1)
+  await enter(toPlay().first(), 2, 0)
+  await expect(toPlay()).toHaveCount(1) // the final, now with both teams
+  const final = toPlay().first()
+  await expect(final).toContainText(semi1Home)
+  const champion = (await final.getByRole('link', { name: /^Match page: / }).getAttribute('aria-label'))!
+    .replace('Match page: ', '').split(' vs ')[0]
+  await enter(final, 3, 1)
+
+  // 9. The champion is on the tournament page and the bracket, in the stats, and in the fan's bell.
+  await org.p.goto(path)
+  await expect(org.p.getByText('Champion', { exact: true }).first()).toBeVisible()
+  await expect(org.p.getByText(champion, { exact: true }).first()).toBeVisible()
+  await org.p.goto(`${path}?tab=stats`)
+  await expect(org.p.getByRole('region', { name: 'Top scorers' })).toContainText(semi1Home)
+  await fan.p.goto('/notifications')
+  await expect(fan.p.getByText(`${champion} are the champions of ${NAME}!`)).toBeVisible()
+  const overflow = await fan.p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  for (const s of [org, fan, ref, watcher]) await s.ctx.close()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

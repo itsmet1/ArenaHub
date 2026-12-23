@@ -1,7 +1,9 @@
-"""Request guards that apply to the whole API: security headers, a body-size cap and write limits.
+"""Request guards that apply to the whole API: security headers, a body-size cap, write limits and
+a cap on how many requests run at once.
 
 Written as plain ASGI middleware, so WebSocket connections pass straight through untouched.
 """
+import asyncio
 import re
 
 import jwt
@@ -139,3 +141,29 @@ class RequestGuardMiddleware:
             return message
 
         await self.app(scope, capped_receive, send)
+
+
+class ConcurrencyLimitMiddleware:
+    """Lets at most `limit` API requests run at once; the rest wait their turn on the event loop.
+
+    Sync endpoints run on 40 worker threads and each holds a database connection until its
+    response is serialized, which needs a worker thread again. Without a cap, a burst (a goal
+    pushed to 200 viewers who all re-fetch) fills every thread with new requests waiting for a
+    connection while the connections sit in finished requests waiting for a thread: a deadlock.
+    With fewer requests in flight than threads and connections, each one always gets both.
+    WebSockets are long-lived and not counted.
+    """
+
+    def __init__(self, app: ASGIApp, limit: int | None = None):
+        self.app = app
+        self.limit = limit
+        self._sem: asyncio.Semaphore | None = None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        if self._sem is None:
+            self._sem = asyncio.Semaphore(self.limit or get_settings().max_concurrent_requests)
+        async with self._sem:
+            await self.app(scope, receive, send)

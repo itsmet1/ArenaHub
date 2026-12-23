@@ -574,7 +574,8 @@ Each sprint = 2 weeks, ends with a demo.
 
 ### Sprint 6 (Weeks 11–12) — Hardening & release
 - [x] Permission matrix tests: every endpoint × 11 kinds of caller, refused calls change nothing, hidden and draft tournaments answer like missing ones (fixed: they used to answer 403, revealing they exist)
-- [ ] Playwright E2E for case study; load test
+- [x] Case-study browser test: one knockout run entirely in the app (organizer, four captains, a scorer's phone, a visitor watching, a follower) from the first click to the champion
+- [x] Load test (`loadtest/live_match.py`): 200 viewers on one live match see each goal in 0.4 s (p50), 0.6 s (p95); fixed two deadlocks it found (database session clean-up and responses waiting for worker threads)
 - [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
 - [ ] Accessibility pass, mobile QA
 - [ ] Deploy staging + production; seed demo data
