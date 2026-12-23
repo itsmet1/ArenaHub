@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1–5 are done, including cricket (live ball by ball and net run rate), groups followed by a knockout and following tournaments; Sprint 6 (hardening and release) is next.
+Sprints 1–5 are done, including cricket (live ball by ball and net run rate), groups followed by a knockout, following tournaments, and moderation with an audit log; Sprint 6 (hardening and release) is next.
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -27,7 +27,7 @@ How to run everything: [`README.md`](../README.md).
 | Cricket: overs per innings, scorecard results, net run rate table, live ball-by-ball scoring, overlay | ✅ Done (Sprint 5) |
 | Groups + knockout: snake draw, group tables, bracket filled from the groups | ✅ Done (Sprint 5) |
 | Follow tournaments: Follow button, Following page, followers told of fixtures, live matches, results and the champion | ✅ Done (Sprint 5) |
-| Tournament moderation & audit log | ⏳ Not started |
+| Tournament moderation (hide / unhide with a reason) & audit log (admin page, organizer History) | ✅ Done (Sprint 5) |
 | Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
 
 ---
@@ -145,7 +145,7 @@ ArenaHub/
 |---|:-:|:-:|:-:|:-:|:-:|
 | Approve organizer accounts | ✅ | | | | |
 | Manage all users / platform settings | ✅ | | | | |
-| Moderate (hide/archive) any tournament | ✅ | | | | |
+| Moderate (hide/unhide; built without archive) any tournament | ✅ | | | | |
 | Create tournament | | ✅* | | | |
 | Edit own tournament, open/close registration | ✅ | ✅ own | | | |
 | Approve / reject teams | ✅ | ✅ own | | | |
@@ -226,6 +226,13 @@ Notes
 - `matches.home_score/away_score` is a cached projection of events, updated in the same transaction.
 - `standings` is recomputed from confirmed matches (cheap at our scale; deterministic and testable).
 - Optimistic locking via `matches.version` prevents two scorers clobbering each other.
+
+> **As built (moderation and audit).** `audit_log(id, actor_id, action, entity, entity_id, tournament_id,
+> summary, before, after, created_at)`: JSONB on PostgreSQL, JSON on SQLite; written in the same
+> transaction as each change; live events are not copied (they stay in `match_events`). Hiding is three
+> columns on `tournaments` (`hidden_at`, `hidden_by_id`, `hidden_reason`), not a status: a hidden
+> tournament is seen only by its organizer and admins, its scorers lose access, and it sends no notices.
+> There is no "archive" state.
 
 ---
 
@@ -373,8 +380,8 @@ Base: `/api/v1`. JSON. Errors: `{ "detail": str, "code": str }`. Pagination: `?p
 | GET | `/admin/users` · PATCH `/admin/users/{id}` | admin |
 |---|---|---|
 | GET | `/admin/organizer-requests` · POST `/admin/organizer-requests/{id}/approve\|reject` | admin |
-| GET | `/admin/tournaments` · POST `/admin/tournaments/{id}/archive` | admin |
-| GET | `/admin/audit-log` | admin |
+| GET | `/admin/tournaments` · POST `/admin/tournaments/{id}/hide` · `/unhide` (built instead of archive) | admin |
+| GET | `/admin/audit-log` · `/tournaments/{id}/audit-log` (its organizer) | admin |
 
 **Tournaments**
 | GET | `/tournaments` (filters: sport, status, q) | public |
@@ -447,6 +454,7 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 /dashboard/organizer                Organizer: my tournaments
 /dashboard/organizer/new            Create tournament wizard
 /dashboard/organizer/:id            Manage: overview | teams | fixtures | matches | scorers | streams | settings
+/admin/users, /admin/tournaments, /admin/audit   Admin tabs (built; no organizer requests: admins set roles)
 /dashboard/admin                    Admin: users | organizer requests | tournaments | audit log
 /notifications
 ```
@@ -559,7 +567,8 @@ Each sprint = 2 weeks, ends with a demo.
 - [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`)
 - [x] Follow tournaments: Follow button, `/following` page; followers hear fixtures, live matches, results, the knockout draw and the champion
 - [x] Cricket: overs per innings, scorecard results, NRR standings, and (beyond the plan) live ball-by-ball scoring with the overlay
-- [x] Admin console: users and roles. Tournament moderation and audit log: not done
+- [x] Admin console: users and roles
+- [x] Tournament moderation (hide / unhide with a reason) and the audit log (admin page; History for organizers)
 - [x] Result correction flow
 **Demo**: full Case Study scenario with live stream.
 

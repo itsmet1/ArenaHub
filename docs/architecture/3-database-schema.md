@@ -43,6 +43,9 @@ Everyone who signs in. The role decides what they may do.
 | overs_per_innings | integer | yes | | cricket only (1–50, API default 20); NULL for other sports |
 | group_count, advance_per_group | integer | yes | | groups format only (2–8 groups, 1–4 go through from each; API defaults 2 and 2) |
 | organizer_id | integer | no | FK → users.id | owner |
+| hidden_at | timestamptz | yes | | set while an admin has hidden it (then only its organizer and admins see it) |
+| hidden_by_id | integer | yes | FK → users.id | the admin who hid it |
+| hidden_reason | varchar(300) | yes | | shown to the organizer |
 | champion_team_id | integer | yes | FK → teams.id | set when a knockout final is decided |
 | created_at | timestamptz | no | now | |
 
@@ -136,10 +139,25 @@ events that are not voided.
 |---|---|---|---|---|
 | id | integer | no | PK | |
 | user_id | integer | no | FK → users.id, indexed | recipient |
-| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, match_live, match_finished, result_available, knockout_draw, champion |
+| type | varchar(40) | no | | e.g. team_registered, team_invitation, scorer_assigned, time_changed, match_live, match_finished, result_available, knockout_draw, champion, tournament_hidden, tournament_unhidden |
 | message | text | no | | |
 | link | varchar(200) | yes | | page to open |
 | is_read | boolean | no | default false | |
+| created_at | timestamptz | no | now | |
+
+### audit_log
+Who changed what, and what it was before. Append-only: the application never updates or deletes a row.
+
+| Column | Type | Null | Key / default | Notes |
+|---|---|---|---|---|
+| id | integer | no | PK | |
+| actor_id | integer | yes | FK → users.id (ON DELETE SET NULL), indexed | who made the change |
+| action | varchar(40) | no | indexed | e.g. tournament.updated, team.reviewed, match.result_corrected, user.role_changed, tournament.hidden |
+| entity | varchar(20) | no | | tournament, team, match, user or channel |
+| entity_id | integer | yes | | the changed row (kept after a draft is deleted) |
+| tournament_id | integer | yes | FK → tournaments.id (ON DELETE SET NULL), indexed | the tournament it belongs to, if any |
+| summary | text | no | | one line, e.g. "CS Dept v Mech (Campus Cup): result corrected, 2–1 → 2–2" |
+| before, after | jsonb (json on SQLite) | yes | | only the fields that changed |
 | created_at | timestamptz | no | now | |
 
 ### tournament_follows
@@ -222,6 +240,9 @@ One row per issued refresh token (keeps users signed in; access tokens last 15 m
 | 21 | matches.batted_first_team_id | teams | many → 0..1 | cricket: side that batted first | blocked |
 | 22 | tournament_follows.user_id | users | many → 1 | tournaments a user follows | **database deletes the follows** |
 | 23 | tournament_follows.tournament_id | tournaments | many → 1 | a tournament's followers | **database deletes the follows** (the app too) |
+| 24 | tournaments.hidden_by_id | users | many → 0..1 | the admin who hid it | blocked |
+| 25 | audit_log.actor_id | users | many → 0..1 | who made the change | **database sets NULL** (the entry stays) |
+| 26 | audit_log.tournament_id | tournaments | many → 0..1 | a tournament's history | **database sets NULL** (the entry stays) |
 
 "Blocked" = the foreign key has no ON DELETE rule, so the database refuses to delete a parent that is
 still referenced. The application never deletes users (it disables them), which keeps history intact.
@@ -292,6 +313,9 @@ stateDiagram-v2
 | Stop a stream | ✓ | own channel or own match's streams | | | own channel | |
 | Create and run a stream channel | ✓ | ✓ | | | ✓ | |
 | Change roles, disable accounts | ✓ | | | | | |
+| Hide / unhide any tournament; read the whole audit log | ✓ | | | | | |
+| Read a tournament's history (audit log) | ✓ | own | | | | |
+| Follow a tournament (not drafts or hidden ones) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 All checks run on the server (`backend/app/security.py` and the routers).
 
@@ -303,6 +327,7 @@ All checks run on the server (`backend/app/security.py` and the routers).
 | match_events | unique (`match_id`, `seq`), unique (`match_id`, `client_id`); index `match_id` | ordered timeline; idempotent re-sends |
 | channels | unique `slug`; index `owner_id`, `match_id` | public URL; "my channels"; streams of a tournament |
 | notifications | index `user_id` | inbox and unread count |
+| audit_log | index `actor_id`, `tournament_id`, `action` | a person's or a tournament's history; filter by kind of change |
 | tournament_follows | primary key (`user_id`, `tournament_id`); index `tournament_id` | one follow per user per tournament; a tournament's followers and their count |
 | refresh_tokens | unique `token_hash`; index `user_id`, `family_id` | token lookup; revoke a whole session |
 | password_reset_tokens | unique `token_hash`; index `user_id` | |
@@ -338,3 +363,4 @@ past tournaments. For a live-scored match, `matches.home_score`/`away_score` are
 | 0008_cricket | tournaments.overs_per_innings (20 for existing cricket tournaments); matches wickets, balls, batted_first_team_id, no_result |
 | 0009_group_stage | `groups` format; tournaments.group_count, advance_per_group; teams.group_label; matches.group_label, home_from, away_from |
 | 0010_follows | tournament_follows (who follows which tournament) |
+| 0011_moderation | audit_log; tournaments.hidden_at, hidden_by_id, hidden_reason |

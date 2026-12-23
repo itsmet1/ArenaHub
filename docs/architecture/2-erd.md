@@ -1,6 +1,6 @@
 # 2. Entity relationship diagram (ERD)
 
-All 11 tables of the ArenaHub database, with every column, key and relationship. Generated from the
+All 12 tables of the ArenaHub database, with every column, key and relationship. Generated from the
 models in `backend/app/models.py` and checked against the real PostgreSQL schema ([schema.sql](schema.sql)).
 
 Notation (crow's foot): `||` exactly one, `o|` zero or one, `o{` zero or many. PK = primary key,
@@ -17,10 +17,13 @@ erDiagram
     USERS ||--o{ REFRESH_TOKENS : "signs in with"
     USERS ||--o{ PASSWORD_RESET_TOKENS : "resets with"
     USERS ||--o{ TOURNAMENT_FOLLOWS : "follows"
+    USERS |o--o{ AUDIT_LOG : "did (actor)"
+    USERS |o--o{ TOURNAMENTS : "hid (admin)"
 
     TOURNAMENTS |o--o{ TEAMS : "registers"
     TOURNAMENTS ||--o{ MATCHES : "schedules"
     TOURNAMENTS ||--o{ TOURNAMENT_FOLLOWS : "followed through"
+    TOURNAMENTS |o--o{ AUDIT_LOG : "history"
     TEAMS |o--o| TOURNAMENTS : "champion of"
 
     TEAMS ||--o{ PLAYERS : "has squad"
@@ -68,6 +71,9 @@ erDiagram
         int group_count "groups format, nullable"
         int advance_per_group "groups format, nullable"
         int organizer_id FK "-> users"
+        timestamptz hidden_at "nullable = visible"
+        int hidden_by_id FK "-> users (admin), nullable"
+        varchar(300) hidden_reason "nullable"
         int champion_team_id FK "-> teams, nullable"
         timestamptz created_at
     }
@@ -151,6 +157,18 @@ erDiagram
         bool is_read
         timestamptz created_at
     }
+    AUDIT_LOG {
+        int id PK
+        int actor_id FK "-> users, nullable (SET NULL)"
+        varchar(40) action "e.g. match.result_corrected"
+        varchar(20) entity "tournament | team | match | user | channel"
+        int entity_id "nullable"
+        int tournament_id FK "-> tournaments, nullable (SET NULL)"
+        text summary
+        jsonb before "nullable"
+        jsonb after "nullable"
+        timestamptz created_at
+    }
     TOURNAMENT_FOLLOWS {
         int user_id PK,FK "-> users"
         int tournament_id PK,FK "-> tournaments"
@@ -222,6 +240,10 @@ erDiagram
 - **Following.** `tournament_follows` holds one row per user per tournament they follow (the pair is
   the key). Followers are sent the tournament's news (fixtures, live matches, results, the champion) as
   ordinary `notifications`; the row goes with its tournament or user.
+- **Moderation and the audit log.** Hiding is three columns on `tournaments` (`hidden_at` set = hidden),
+  not a status, so a hidden tournament keeps its place in the lifecycle. `audit_log` is append-only: one row
+  per change, with who did it and the changed fields before and after. Its links to the actor and the
+  tournament become NULL if those are ever deleted, so the history outlives them.
 - **Sessions.** Tokens are stored only as hashes. All refresh tokens from one sign-in share a
   `family_id`, so replaying an old token can end the whole session.
 
@@ -243,4 +265,6 @@ erDiagram
     USERS ||--o{ NOTIFICATIONS : receives
     USERS ||--o{ TOURNAMENT_FOLLOWS : follows
     TOURNAMENTS ||--o{ TOURNAMENT_FOLLOWS : "followed through"
+    USERS |o--o{ AUDIT_LOG : "did"
+    TOURNAMENTS |o--o{ AUDIT_LOG : history
 ```

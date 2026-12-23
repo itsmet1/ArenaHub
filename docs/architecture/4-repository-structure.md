@@ -18,6 +18,7 @@ ArenaHub/
 │   ├── app/                    app shell and account features
 │   │   ├── ui.tsx, kit.tsx     shared UI components (nav, buttons, fields, data loading)
 │   │   ├── Gate.tsx            "sign in" / "not allowed" pages
+│   │   ├── admin/              AdminTabs, AdminTournaments (moderation), AdminAudit, AuditList, HideControl
 │   │   └── pages/              Login, Register, PasswordReset, Notifications, MyPlayer, AdminUsers
 │   ├── tournaments/            FEATURE: tournaments, teams, fixtures, results
 │   │   ├── BracketView, FixtureList, StandingsView, StatsView, ResultForm, CricketResultForm, OrganizerPanel,
@@ -43,7 +44,8 @@ ArenaHub/
 │   │   ├── realtime.py         WebSocket hub + database commit hooks
 │   │   ├── routers/            HTTP LAYER: one module per resource
 │   │   │   ├── auth.py, users.py, tournaments.py, teams.py, matches.py,
-│   │   │   ├── notifications.py, channels.py, media_auth.py, ws.py
+│   │   │   ├── notifications.py, channels.py, media_auth.py, ws.py,
+│   │   │   ├── admin.py        moderation (hide / unhide) and the audit log
 │   │   │   └── common.py       shared ownership helpers
 │   │   ├── services/           BUSINESS LOGIC: no HTTP routing
 │   │   │   ├── fixtures.py     knockout + round-robin generation, results, bracket advance
@@ -55,13 +57,15 @@ ArenaHub/
 │   │   │   ├── sports.py       per-sport rules: allowed events, periods, how they score
 │   │   │   ├── stats.py        top scorers and cards from match events
 │   │   │   ├── sessions.py     refresh tokens, password resets
+│   │   │   ├── audit.py, audit_query.py   writing and reading the audit log
+│   │   │   ├── moderation.py   who may see a tournament (drafts and hidden ones)
 │   │   │   ├── notifications.py  who is told: captains, followers (once each); the champion notice
 │   │   │   ├── team_members.py, match_times.py, usernames.py
 │   │   │   ├── rate_limit.py, mailer.py
 │   │   │   └── media.py        MediaMTX control-API client
 │   │   ├── seed.py, demo_users.py   demo data
 │   │   └── migrations.py       startup schema check
-│   ├── alembic/versions/       database migrations 0001 … 0010
+│   ├── alembic/versions/       database migrations 0001 … 0011
 │   └── tests/                  pytest, one file per feature area
 │
 ├── media/mediamtx.yml          media server configuration (development)

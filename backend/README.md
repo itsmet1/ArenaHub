@@ -49,7 +49,7 @@ Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
 
 | Role | Email |
 |---|---|
-| Admin | admin@arenahub.dev |
+| Admin | admin@arenahub.dev (Admin → Users, Tournaments (moderation), Audit log) |
 | Organizer | organizer@arenahub.dev |
 | Scorer | scorer@arenahub.dev |
 | Viewer | viewer@arenahub.dev (follows Campus Cup and Freshers Futsal, with some of their news in the bell) |
@@ -64,9 +64,11 @@ Seed tournaments: **Campus Cup** (football league with results), **Inter-Dept Cu
 part played), **Valorant Campus Open** (esports, registration open, teams awaiting approval), **Winter T20**
 (cricket league, 20 overs, two matchdays played with one washed out, so the net run rate table has data),
 **Freshers Futsal** (groups + knockout: 8 teams in 2 groups, two of three matchdays played, semi-finals waiting
-as "Group A winner v Group B runner-up").
+as "Group A winner v Group B runner-up"), and **Win A Phone Cup** (a spam tournament an admin has hidden: only the
+organizer and admins see it).
 
-Follows: the viewer follows Campus Cup and Freshers Futsal; Demo Captain follows Freshers Futsal.
+Follows: the viewer follows Campus Cup and Freshers Futsal; Demo Captain follows Freshers Futsal. The audit log
+starts with a few entries (tournaments created, a team approved, a reschedule, a corrected result, the hide).
 
 ### Roles
 
@@ -212,6 +214,30 @@ Followers get these notifications, as the teams' captains do. Someone who is bot
 
 Registrations, approvals, scorer assignments and "full time" notices stay with the organizer and captains.
 
+### Moderation and the audit log
+
+Admins can **hide** a tournament (with a reason of 5–300 characters the organizer is shown). While hidden it
+behaves like a draft: only its organizer and admins see it; everyone else, including its captains, players,
+assigned scorers and followers, gets 404, and it sends nobody its news. A linked stream keeps playing without
+the fixture. The organizer can keep editing it; only an admin can unhide it.
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/v1/admin/tournaments?q=&hidden=` | admin | every tournament, drafts and hidden ones included |
+| POST | `/api/v1/admin/tournaments/{id}/hide` | admin | `{reason}`; 409 if already hidden; tells the organizer (`tournament_hidden`) |
+| POST | `/api/v1/admin/tournaments/{id}/unhide` | admin | 409 if not hidden; tells the organizer (`tournament_unhidden`) |
+| GET | `/api/v1/admin/audit-log?tournament_id=&actor_id=&action=&before_id=&limit=` | admin | newest first; `action=match` matches every `match.*`; page with `before_id` = the last id; `limit` ≤ 100 |
+| GET | `/api/v1/tournaments/{id}/audit-log?before_id=&limit=` | organizer, admin | that tournament's history |
+
+Tournaments carry `hidden_at`, `hidden_reason` and `hidden_by`. The **audit log** is append-only (nothing
+edits or deletes entries). Each entry has `actor`, `action`, `entity` / `entity_id`, `tournament`, a
+one-line `summary`, and `before` / `after` (only the fields that changed). Recorded actions:
+`tournament.created`, `.updated`, `.status_changed`, `.deleted`, `.hidden`, `.unhidden`; `fixtures.generated`,
+`.reset`; `team.reviewed`; `match.updated` (time, venue, scorer), `.result_entered`, `.result_corrected`,
+`.result_confirmed`; `user.role_changed`, `.disabled`, `.enabled`; `channel.stopped`, `.resumed`. Live events
+aren't copied (`match_events` keeps them, with who recorded or undid each). An entry is written in the same
+transaction as its change, so a refused or failed change leaves none.
+
 ## API: streaming
 
 Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
@@ -270,7 +296,7 @@ Run from `backend/` (Windows: `.venv\Scripts\python`):
 | Situation | Command |
 |---|---|
 | New, empty database | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
-| Pulled code with new migrations (e.g. `0009_group_stage`, `0010_follows`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
+| Pulled code with new migrations (e.g. `0010_follows`, `0011_moderation`; the API refuses to start until you do) | `.venv/bin/python -m alembic -c alembic.ini upgrade head` |
 | Want demo data (wipes ArenaHub tables) | `.venv/bin/python -m app.seed` |
 | Database created before migrations existed (API says revision `none`) | `.venv/bin/python -m app.seed` to start over, **or**, to keep its data, check `alembic -c alembic.ini check` reports no differences and then `alembic -c alembic.ini stamp head` |
 | Adding a model change | edit `app/models.py`, then `alembic -c alembic.ini revision --autogenerate -m "describe it"`, review the file, `upgrade head`, commit it |

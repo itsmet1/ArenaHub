@@ -1,7 +1,7 @@
 -- ArenaHub database schema (PostgreSQL 17)
 --
 -- Generated, not hand-written: an empty PostgreSQL database was built by running every Alembic
--- migration (backend/alembic/versions, 0001_baseline ... 0010_follows) and then exported with
+-- migration (backend/alembic/versions, 0001_baseline ... 0011_moderation) and then exported with
 --   pg_dump --schema-only --no-owner --no-privileges
 -- so this is exactly the schema the application runs on. To rebuild a database, run the migrations
 -- (cd backend && .venv/bin/alembic upgrade head) rather than this file.
@@ -60,6 +60,33 @@ CREATE TYPE public.tournamentstatus AS ENUM (
 CREATE TABLE public.alembic_version (
     version_num character varying(32) NOT NULL
 );
+
+-- Name: audit_log; Type: TABLE
+
+CREATE TABLE public.audit_log (
+    id integer NOT NULL,
+    actor_id integer,
+    action character varying(40) NOT NULL,
+    entity character varying(20) NOT NULL,
+    entity_id integer,
+    tournament_id integer,
+    summary text NOT NULL,
+    before jsonb,
+    after jsonb,
+    created_at timestamp with time zone NOT NULL
+);
+
+-- Name: audit_log_id_seq; Type: SEQUENCE
+
+CREATE SEQUENCE public.audit_log_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE public.audit_log_id_seq OWNED BY public.audit_log.id;
 
 -- Name: channels; Type: TABLE
 
@@ -332,7 +359,10 @@ CREATE TABLE public.tournaments (
     created_at timestamp with time zone NOT NULL,
     overs_per_innings integer,
     group_count integer,
-    advance_per_group integer
+    advance_per_group integer,
+    hidden_at timestamp with time zone,
+    hidden_by_id integer,
+    hidden_reason character varying(300)
 );
 
 -- Name: tournaments_id_seq; Type: SEQUENCE
@@ -371,6 +401,10 @@ CREATE SEQUENCE public.users_id_seq
     CACHE 1;
 
 ALTER SEQUENCE public.users_id_seq OWNED BY public.users.id;
+
+-- Name: audit_log id; Type: DEFAULT
+
+ALTER TABLE ONLY public.audit_log ALTER COLUMN id SET DEFAULT nextval('public.audit_log_id_seq'::regclass);
 
 -- Name: channels id; Type: DEFAULT
 
@@ -416,6 +450,11 @@ ALTER TABLE ONLY public.users ALTER COLUMN id SET DEFAULT nextval('public.users_
 
 ALTER TABLE ONLY public.alembic_version
     ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
+
+-- Name: audit_log audit_log_pkey; Type: CONSTRAINT
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
 
 -- Name: channels channels_pkey; Type: CONSTRAINT
 
@@ -492,6 +531,18 @@ ALTER TABLE ONLY public.match_events
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
 
+-- Name: ix_audit_log_action; Type: INDEX
+
+CREATE INDEX ix_audit_log_action ON public.audit_log USING btree (action);
+
+-- Name: ix_audit_log_actor_id; Type: INDEX
+
+CREATE INDEX ix_audit_log_actor_id ON public.audit_log USING btree (actor_id);
+
+-- Name: ix_audit_log_tournament_id; Type: INDEX
+
+CREATE INDEX ix_audit_log_tournament_id ON public.audit_log USING btree (tournament_id);
+
 -- Name: ix_channels_match_id; Type: INDEX
 
 CREATE INDEX ix_channels_match_id ON public.channels USING btree (match_id);
@@ -535,6 +586,16 @@ CREATE UNIQUE INDEX ix_users_email ON public.users USING btree (email);
 -- Name: ix_users_username; Type: INDEX
 
 CREATE UNIQUE INDEX ix_users_username ON public.users USING btree (username);
+
+-- Name: audit_log audit_log_actor_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+-- Name: audit_log audit_log_tournament_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES public.tournaments(id) ON DELETE SET NULL;
 
 -- Name: channels channels_owner_id_fkey; Type: FK CONSTRAINT
 
@@ -660,6 +721,11 @@ ALTER TABLE ONLY public.tournament_follows
 
 ALTER TABLE ONLY public.tournaments
     ADD CONSTRAINT tournaments_champion_team_id_fkey FOREIGN KEY (champion_team_id) REFERENCES public.teams(id);
+
+-- Name: tournaments tournaments_hidden_by_id_fkey; Type: FK CONSTRAINT
+
+ALTER TABLE ONLY public.tournaments
+    ADD CONSTRAINT tournaments_hidden_by_id_fkey FOREIGN KEY (hidden_by_id) REFERENCES public.users(id);
 
 -- Name: tournaments tournaments_organizer_id_fkey; Type: FK CONSTRAINT
 

@@ -1,10 +1,19 @@
 """Request and response shapes (Pydantic). Validation happens here."""
-from datetime import datetime
-from typing import List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .models import MatchStatus, Role, TeamStatus, TournamentFormat, TournamentStatus
+
+
+def _as_utc(v: datetime) -> datetime:
+    # Times are stored in UTC. SQLite hands them back without the offset; mark them as UTC so
+    # browsers don't read them as local time (PostgreSQL keeps the offset already).
+    return v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v
+
+
+UTCDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class ORM(BaseModel):
@@ -168,10 +177,10 @@ class TournamentOut(ORM):
     followers: int = 0  # how many users follow it (never who)
     following: bool = False  # whether the signed-in user follows it
     # Moderation (only its organizer and admins can see a hidden tournament at all)
-    hidden_at: datetime | None = None
+    hidden_at: UTCDatetime | None = None
     hidden_reason: str | None = None
     hidden_by: UserBrief | None = None
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 # ---------- Teams ----------
@@ -229,7 +238,7 @@ class TeamOut(ORM):
     group_label: str | None = None
     captain: UserBrief
     players: list[PlayerOut]
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class TeamBrief(ORM):
@@ -362,7 +371,7 @@ class EventOut(ORM):
     value: int
     minute: int | None
     period: str | None
-    created_at: datetime
+    created_at: UTCDatetime
     voided: bool
 
 
@@ -379,8 +388,8 @@ class MatchLive(MatchOut):
     period: str | None
     clock_seconds: int  # at the moment of this response
     clock_running: bool
-    started_at: datetime | None
-    finished_at: datetime | None
+    started_at: UTCDatetime | None
+    finished_at: UTCDatetime | None
     tournament_name: str
     tournament_format: TournamentFormat
     sport: str
@@ -469,7 +478,7 @@ class NotificationOut(ORM):
     message: str
     link: str | None
     is_read: bool
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 # ---------- Live streaming ----------
@@ -566,14 +575,14 @@ class ChannelOut(BaseModel):
     sport: Sport
     description: str
     record: bool
-    created_at: datetime
-    last_live_at: Optional[datetime]
+    created_at: UTCDatetime
+    last_live_at: Optional[UTCDatetime]
     scoreboard: Scoreboard
     match: Optional[MatchLink] = None
     playback: PlaybackUrls
     status: LiveOut
     # "Stop stream": encoders are refused until the owner allows streaming again.
-    stopped_at: Optional[datetime] = None
+    stopped_at: Optional[UTCDatetime] = None
     # True for the owner/admin and for the organizer of the linked fixture's tournament.
     can_stop: bool = False
 
@@ -640,7 +649,7 @@ class AuditOut(ORM):
     summary: str
     before: dict | None
     after: dict | None
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class HideIn(BaseModel):

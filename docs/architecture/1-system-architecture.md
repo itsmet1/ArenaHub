@@ -20,12 +20,12 @@ flowchart LR
     subgraph Server["ArenaHub server"]
         RP["Web server / reverse proxy<br/>Vite (dev) · nginx (production)<br/>one HTTPS origin"]
         subgraph API["FastAPI application (backend/app)"]
-            R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws"]
-            S["Services<br/>fixtures · standings · scoring · sport rules · stats<br/>sessions · mailer · notifications · rate limits · media client"]
+            R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws · admin"]
+            S["Services<br/>fixtures · standings · scoring · sport rules · stats<br/>sessions · mailer · notifications · rate limits · media client<br/>audit log · moderation"]
             RT["Realtime hub<br/>WebSocket topics"]
             M["ORM models<br/>SQLAlchemy"]
         end
-        DB[("PostgreSQL<br/>11 tables")]
+        DB[("PostgreSQL<br/>12 tables")]
         MTX["MediaMTX media server<br/>RTMP · SRT · WebRTC · HLS · recordings"]
         REC[("Recordings<br/>fMP4 files")]
     end

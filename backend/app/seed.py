@@ -5,7 +5,7 @@ This DELETES the existing database tables (streaming channels too), rebuilds the
 the Alembic migrations (so the API's startup revision check passes), and adds the demo data.
 
 Demo accounts (password for all: arena123):
-  admin@arenahub.dev      Admin
+  admin@arenahub.dev      Admin (moderation and the audit log: /admin)
   organizer@arenahub.dev  Organizer
   scorer@arenahub.dev     Scorer
   viewer@arenahub.dev     Viewer (follows Campus Cup and Freshers Futsal)
@@ -29,10 +29,12 @@ from .models import (
     TournamentFormat,
     TournamentStatus,
     User,
+    utcnow,
 )
 from .schemas import ResultIn
 from .services.cricket import record_cricket_result
 from .services.fixtures import generate_fixtures, record_result
+from .services.audit import audit, result_of, score_text, teams_of
 from .services.notifications import notify
 from .security import hash_password
 
@@ -68,7 +70,7 @@ def run(engine: Engine | None = None):
         db.add(u)
         return u
 
-    user("Admin", "admin@arenahub.dev", Role.admin)
+    admin = user("Admin", "admin@arenahub.dev", Role.admin)
     organizer = user("Sports Club", "organizer@arenahub.dev", Role.organizer)
     scorer = user("Referee Hasan", "scorer@arenahub.dev", Role.scorer)
     viewer = user("Student Viewer", "viewer@arenahub.dev", Role.viewer)
@@ -255,6 +257,52 @@ def run(engine: Engine | None = None):
         notify(db, viewer.id, "result_available",
                f"Result available: {last.home_team.name} {last.home_score}–{last.away_score} "
                f"{last.away_team.name} ({t.name}).", f"/tournaments/{t.id}")
+
+    # 6) Moderation: a spam tournament an admin has hidden (only its organizer and admins see it).
+    spam = Tournament(
+        name="Win A Phone Cup", sport="football", category="sports", format=TournamentFormat.knockout,
+        status=TournamentStatus.registration_open, start_date="2027-03-01", max_teams=8, min_squad=1,
+        max_squad=10, organizer_id=organizer.id, rules="Register now and win a free phone!",
+        hidden_at=utcnow(), hidden_by_id=admin.id,
+        hidden_reason="Spam: promises prizes for signing up; not a real tournament.",
+    )
+    db.add(spam)
+    db.flush()
+    notify(db, organizer.id, "tournament_hidden",
+           f"An admin hid {spam.name}: {spam.hidden_reason} Only you and the admins can see it until it's unhidden.",
+           f"/tournaments/{spam.id}")
+
+    # The audit log, as if these had been done through the app (the seed writes the tables directly).
+    def log(actor, action, summary, entity, entity_id, tournament, before=None, after=None):
+        audit(db, actor, action, summary, entity=entity, entity_id=entity_id, tournament=tournament,
+              before=before, after=after)
+
+    for t in (league, cup, val, t20, futsal, spam):
+        log(organizer, "tournament.created", f"Created {t.name}", "tournament", t.id, t,
+            after={"name": t.name, "sport": t.sport, "format": t.format})
+    nova = next(team for team in val.teams if team.name == "Nova")
+    log(organizer, "team.reviewed", f"Nova in {val.name}: pending → approved", "team", nova.id, val,
+        before={"status": "pending", "note": None}, after={"status": "approved", "note": None})
+    log(organizer, "fixtures.generated", f"Generated {len(matches)} fixtures for {league.name}", "tournament",
+        league.id, league, after={"matches": len(matches), "teams": len(league_teams), "shuffle": False,
+                                  "double_round_robin": False})
+    upcoming = min((m for m in matches if m.status != MatchStatus.completed), key=lambda m: (m.round, m.position))
+    log(organizer, "match.updated", f"{teams_of(upcoming)} ({league.name}): changed scheduled_at", "match",
+        upcoming.id, league, before={"scheduled_at": "2026-12-20T15:00+06:00"},
+        after={"scheduled_at": upcoming.scheduled_at})
+    fixed = max((m for m in matches if m.status == MatchStatus.completed), key=lambda m: (m.round, m.position))
+    first_entry = {**result_of(fixed), "home_score": fixed.home_score, "away_score": fixed.home_score,
+                   "winner_team_id": None}
+    log(scorer, "match.result_entered", f"{teams_of(fixed)} ({league.name}): result entered, "
+        f"{score_text(first_entry)}", "match", fixed.id, league,
+        before={"status": "scheduled", "home_score": None, "away_score": None}, after=first_entry)
+    log(organizer, "match.result_corrected", f"{teams_of(fixed)} ({league.name}): result corrected, "
+        f"{score_text(first_entry)} → {score_text(result_of(fixed))}", "match", fixed.id, league,
+        before=first_entry, after=result_of(fixed))
+    log(organizer, "tournament.status_changed", f"{spam.name}: draft → registration open", "tournament",
+        spam.id, spam, before={"status": "draft"}, after={"status": "registration_open"})
+    log(admin, "tournament.hidden", f"Hid {spam.name}: {spam.hidden_reason}", "tournament", spam.id, spam,
+        before={"hidden": False}, after={"hidden": True, "reason": spam.hidden_reason})
 
     # A streaming channel for the league, owned by the organizer (go live from /studio/campus-cup-live)
     db.add(Channel(
