@@ -486,7 +486,7 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 |---|---|
 | Latency | Score event → viewer screen < 1 s (p95) |
 | Concurrency | ≥ 1,000 concurrent viewers per match on a single small VM (Redis fan-out allows horizontal scale) |
-| Security | Argon2 hashing, JWT short-lived, refresh rotation, CORS allow-list, rate limit auth & event endpoints, input validation via Pydantic, SQL via ORM only, stream keys checked by the media auth hook and rotatable, MediaMTX control API bound to localhost |
+| Security | Argon2 hashing, JWT short-lived, refresh rotation, CORS allow-list, rate limit auth & all writes (bigger budget for live scoring), security headers + CSP, 1 MB body cap, input validation via Pydantic, SQL via ORM only, stream keys checked by the media auth hook and rotatable, MediaMTX control API bound to localhost |
 | Integrity | Append-only events, audit log, optimistic locking, organizer confirmation of results |
 | Privacy | Student IDs visible only to organizer/admin; public pages show names only |
 | Reliability | Scorer console queues events offline and replays in order |
@@ -574,7 +574,8 @@ Each sprint = 2 weeks, ends with a demo.
 
 ### Sprint 6 (Weeks 11–12) — Hardening & release
 - [ ] Playwright E2E for case study; permission 403 matrix tests; load test
-- [ ] Security pass (rate limits, CORS, headers), accessibility pass, mobile QA
+- [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
+- [ ] Accessibility pass, mobile QA
 - [ ] Deploy staging + production; seed demo data
 - [ ] Docs: README, API docs (OpenAPI), user guide per role, final report & presentation
 - [ ] Stretch if time: AI helper (read-only recaps/Q&A)

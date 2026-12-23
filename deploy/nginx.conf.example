@@ -24,7 +24,23 @@ server {
     root /srv/arenahub/dist;
     location / {
         try_files $uri /index.html;
+
+        # Security headers for the web app. API responses set their own (app/middleware.py),
+        # so they are added here only, not for the whole server, to avoid sending them twice.
+        # The CSP allows Google Fonts, data:/blob: images (QR codes), blob: media and workers
+        # (hls.js), and same-origin fetches and WebSockets (/api, /media). If you point
+        # ARENAHUB_PUBLIC_WEBRTC_URL / _HLS_URL at another host, add it to connect-src and media-src.
+        # Camera and microphone stay allowed for this site: the Studio can broadcast from the browser.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=()" always;
     }
+
+    # Nothing the app sends is close to this; the API also refuses bodies over 1 MB.
+    client_max_body_size 2m;
 
     # API
     location /api/ {

@@ -266,7 +266,7 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 
 | Variable | Default | Notes |
 |---|---|---|
-| `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY` |
+| `ARENAHUB_ENV` | `development` | `production` refuses to start without a real `ARENAHUB_SECRET_KEY`, or with non-https CORS origins or app URL; it also turns on HSTS |
 | `ARENAHUB_DATABASE_URL` | `sqlite:///./arenahub.db` | PostgreSQL: `postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/arenahub` |
 | `ARENAHUB_SECRET_KEY` | dev value | JWT signing key: a random string of 32+ chars in production |
 | `ARENAHUB_ACCESS_TOKEN_MINUTES` | `15` | Access token lifetime; the browser renews it silently |
@@ -275,7 +275,11 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 | `ARENAHUB_PASSWORD_RESET_MINUTES` | `30` | Reset-link lifetime (single use) |
 | `ARENAHUB_SMTP_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_FROM` / `_STARTTLS` | unset | Email delivery. Unset: emails are written to the API log instead |
 | `ARENAHUB_MAIL_OUTBOX` | unset | Development: also append unsent emails to this file |
-| `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list |
+| `ARENAHUB_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list of exact origins (`*` is refused: the sign-in cookie needs named origins) |
+| `ARENAHUB_WRITE_LIMIT_PER_MINUTE` | `120` | Writes per signed-in user per minute (see [Security](#security)) |
+| `ARENAHUB_LIVE_WRITE_LIMIT_PER_MINUTE` | `600` | Live-scoring writes (events, undo, clock) per user per minute |
+| `ARENAHUB_GUEST_WRITE_LIMIT_PER_MINUTE` | `30` | Writes per minute from one address without a valid sign-in |
+| `ARENAHUB_MAX_BODY_BYTES` | `1000000` | Larger request bodies get 413 |
 | `ARENAHUB_MEDIAMTX_API_URL` | `http://127.0.0.1:9997` | internal only |
 | `ARENAHUB_MEDIAMTX_PLAYBACK_URL` | `http://127.0.0.1:9996` | internal only |
 | `ARENAHUB_PUBLIC_RTMP_URL` | `rtmp://localhost:1935/live` | what broadcasters see |
@@ -283,6 +287,28 @@ separate secret for encoders (OBS / the browser studio) and never appears in pub
 | `ARENAHUB_PUBLIC_WEBRTC_URL` | `/media/webrtc` | WHIP/WHEP base. Relative = served by the web app's origin (Vite proxy in dev, reverse proxy in production) |
 | `ARENAHUB_PUBLIC_HLS_URL` | `/media/hls` | |
 | `ARENAHUB_PUBLIC_PLAYBACK_URL` | `/media/playback` | replay downloads |
+
+## Security
+
+Every check runs on the server; the UI hiding a button is never the only protection.
+
+- **Roles and visibility**: `app/security.py` (sign-in, role guards) and `app/services/moderation.py`
+  (drafts and hidden tournaments are visible only to the organizer and admins).
+- **Sign-in limits** (`app/services/rate_limit.py`): 5 wrong passwords per account and 50 per address in 15
+  minutes, 20 sign-ups per address an hour, 3 reset emails per address an hour.
+- **Write limits** (`app/middleware.py`): every POST/PUT/PATCH/DELETE under `/api/v1` counts towards a
+  per-minute budget: per signed-in user (120), a separate, bigger one for live scoring (600), and per
+  address for visitors and invalid tokens (30). Reads, WebSockets, `/auth/*` (limited above) and the media
+  server's `/media/auth` hook are not counted. Over the limit: `429` with `Retry-After` and a message the
+  app shows as it is. The counters live in the API process; with several API servers, move them to Redis.
+- **Body size**: bodies over 1 MB get `413`, with or without a `Content-Length`.
+- **Headers on every API response**: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cache-Control: no-store`,
+  a `Content-Security-Policy` that allows nothing (JSON only; `/docs` and `/redoc` are left without it so
+  their scripts load), and in production `Strict-Transport-Security`. The web app's own headers, including
+  its CSP, are set by the reverse proxy: see `deploy/nginx.conf.example`.
+- **Production settings check**: the API refuses to start with the development secret key, a `*` CORS
+  origin, or http origins or app URL.
 
 ## Database migrations
 
@@ -367,3 +393,5 @@ watches. The hub is in-process: with several API servers, fan out through Redis 
   IP/hostname. Add a TURN server (`webrtcICEServers2`, e.g. coturn) for viewers and phones behind strict NATs or
   mobile networks; without it they fall back to HLS (viewers) or fail to publish (browser studio).
 - Never expose port 9997 (control API). It bypasses the auth hook by design.
+- Run uvicorn with `--proxy-headers --forwarded-allow-ips=127.0.0.1` behind nginx, or every visitor shares
+  the proxy's address and its write and sign-in limits.

@@ -1,4 +1,4 @@
-"""Simple sliding-window limiter for login failures and sign-ups.
+"""Simple sliding-window limiter for login failures, sign-ups and API writes.
 
 State lives in this process's memory: fine for the single API server ArenaHub runs today. With
 several API servers behind a load balancer, move the counters to a shared store such as Redis.
@@ -81,7 +81,15 @@ signups_per_client = SlidingWindowLimiter(limit=20, window_seconds=60 * 60)
 # Password-reset emails: stop flooding one inbox and hammering from one client.
 reset_requests_per_email = SlidingWindowLimiter(limit=3, window_seconds=60 * 60)
 reset_requests_per_client = SlidingWindowLimiter(limit=10, window_seconds=15 * 60)
+# Every other write (app/middleware.py): per signed-in user, a bigger budget for live scoring, and
+# per client address for visitors. Limits come from settings (write_limit_per_minute etc.).
+writes_per_user = SlidingWindowLimiter(limit=120, window_seconds=60)
+live_writes_per_user = SlidingWindowLimiter(limit=600, window_seconds=60)
+writes_per_guest = SlidingWindowLimiter(limit=30, window_seconds=60)
 ALL_LIMITERS = (
+    writes_per_user,
+    live_writes_per_user,
+    writes_per_guest,
     login_failures_per_account,
     login_failures_per_client,
     signups_per_client,

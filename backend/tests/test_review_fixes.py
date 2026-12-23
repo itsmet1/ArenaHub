@@ -73,5 +73,6 @@ def test_production_refuses_default_secret_key():
         Settings(env="production")
     with pytest.raises(ValidationError):
         Settings(env="production", secret_key="too-short")
-    assert Settings(env="production", secret_key="x" * 40).env == "production"
+    https = {"cors_origins": ["https://arena.example"], "app_base_url": "https://arena.example"}
+    assert Settings(env="production", secret_key="x" * 40, **https).env == "production"
     assert Settings(env="development").secret_key  # dev default allowed locally

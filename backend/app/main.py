@@ -14,6 +14,7 @@ from sqlalchemy.engine import Engine
 
 from .config import get_settings
 from .database import SessionLocal, engine
+from .middleware import RequestGuardMiddleware, SecurityHeadersMiddleware
 from .migrations import migration_heads
 from .models import Channel
 from .realtime import hub
@@ -129,6 +130,8 @@ def create_app() -> FastAPI:
         version="0.2.0",
         lifespan=lifespan,
     )
+    # Outermost last: headers wrap everything (even 429s and errors), CORS lets browsers read a 429.
+    app.add_middleware(RequestGuardMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origins,
@@ -136,6 +139,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(SecurityHeadersMiddleware)
     for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws, admin):
         app.include_router(r.router, prefix=API_PREFIX)
 

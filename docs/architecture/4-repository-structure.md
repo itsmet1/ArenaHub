@@ -61,8 +61,10 @@ ArenaHub/
 │   │   │   ├── moderation.py   who may see a tournament (drafts and hidden ones)
 │   │   │   ├── notifications.py  who is told: captains, followers (once each); the champion notice
 │   │   │   ├── team_members.py, match_times.py, usernames.py
-│   │   │   ├── rate_limit.py, mailer.py
+│   │   │   ├── rate_limit.py   sliding-window limiters (sign-in, sign-up, reset, writes)
+│   │   │   ├── mailer.py
 │   │   │   └── media.py        MediaMTX control-API client
+│   │   ├── middleware.py       security headers, body-size cap, write limits (429)
 │   │   ├── seed.py, demo_users.py   demo data
 │   │   └── migrations.py       startup schema check
 │   ├── alembic/versions/       database migrations 0001 … 0011
