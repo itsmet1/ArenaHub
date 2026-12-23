@@ -66,8 +66,11 @@ ArenaHub/
 │   │   │   └── media.py        MediaMTX control-API client
 │   │   ├── middleware.py       security headers, body-size cap, write limits (429), requests-in-flight cap
 │   │   ├── seed.py, demo_users.py   demo data
+│   │   ├── make_admin.py       the first admin on a new site (python -m app.make_admin <email>)
+│   │   ├── export_openapi.py   writes docs/api/openapi.json
 │   │   └── migrations.py       startup schema check
 │   ├── alembic/versions/       database migrations 0001 … 0011
+│   ├── Dockerfile, docker-entrypoint.sh   API image (migrates, then starts uvicorn)
 │   └── tests/                  pytest, one file per feature area
 │
 ├── media/mediamtx.yml          media server configuration (development)
@@ -80,7 +83,9 @@ ArenaHub/
 │   └── a11y.spec.ts            accessibility (axe) and phone-width checks of 29 pages, keyboard-only run
 ├── loadtest/                   live_match.py: many viewers on one live match (see its README)
 ├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests, production containers
-└── docs/                       plan, design notes, this architecture folder
+├── CHANGELOG.md                what each version added
+└── docs/                       plan, design notes, this architecture folder,
+                                USER_GUIDE.md (per role), api/ (overview + openapi.json), REPORT_OUTLINE.md
 ```
 
 ## Backend layers

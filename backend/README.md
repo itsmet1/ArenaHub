@@ -43,7 +43,9 @@ On Windows use `.venv\Scripts\python` instead of `.venv/bin/python`.
 The API refuses to start unless the database is at the latest migration. If it says
 **"Database Alembic revision mismatch"**, run one of the two commands above (see *Database migrations*).
 
-Docs: http://localhost:8000/docs · Tests: `.venv/bin/python -m pytest -q`
+Docs: http://localhost:8000/docs (the same reference is saved in [`docs/api/openapi.json`](../docs/api/openapi.json), with an
+overview in [`docs/api/README.md`](../docs/api/README.md); refresh it with `.venv/bin/python -m app.export_openapi`) ·
+Tests: `.venv/bin/python -m pytest -q`
 
 ### Demo accounts (after `app.seed`; password `arena123` for all)
 
@@ -240,8 +242,8 @@ transaction as its change, so a refused or failed change leaves none.
 
 ## API: streaming
 
-Tournament, team, match, user and notification endpoints are listed in [`docs/DESIGN.md`](../docs/DESIGN.md) §6
-and at http://localhost:8000/docs.
+Every endpoint, with who may call it, is listed in [`docs/api/README.md`](../docs/api/README.md), and in full
+at http://localhost:8000/docs.
 
 
 | Method | Path | Auth |

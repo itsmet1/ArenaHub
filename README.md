@@ -6,7 +6,9 @@ results, standings (net run rate for cricket), stats,
 notifications (follow a tournament to hear its fixtures, live matches, results and champion), live video streaming with a scoreboard overlay that follows the live score, and for admins,
 hiding tournaments that break the rules and an audit log of who changed what.
 
-CSE 3422 Software Engineering Laboratory project, United International University.
+CSE 3422 Software Engineering Laboratory project, United International University. Version 1.0.0
+([changelog](CHANGELOG.md)). How to use it: the [user guide](docs/USER_GUIDE.md). How to put it on a
+server: [deploy/README.md](deploy/README.md).
 
 | Folder | What it is |
 |---|---|
@@ -15,7 +17,7 @@ CSE 3422 Software Engineering Laboratory project, United International Universit
 | `media/` | MediaMTX media server config (the binary is downloaded separately) |
 | `e2e/` | Playwright browser tests |
 | `deploy/` | Production: Docker Compose with automatic HTTPS, smoke test, nginx alternative. See [deploy/README.md](deploy/README.md) |
-| `docs/` | [Database and architecture](docs/architecture/README.md) (ERD, schema, system diagram, repository structure), [implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design notes](docs/DESIGN.md) |
+| `docs/` | [User guide](docs/USER_GUIDE.md) (per role), [API overview](docs/api/README.md) and [OpenAPI](docs/api/openapi.json), [database and architecture](docs/architecture/README.md) (ERD, schema, system diagram, repository structure), [implementation plan and status](docs/IMPLEMENTATION_PLAN.md), [design notes](docs/DESIGN.md), [report and presentation outline](docs/REPORT_OUTLINE.md) |
 
 ## Run it locally
 
@@ -63,7 +65,8 @@ PW_CHANNEL=chrome pnpm e2e                      # use the installed Chrome inste
 ```
 
 GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the API tests on PostgreSQL,
-checks the migrations, then runs the typecheck, the build and the browser tests on every push and pull request.
+checks the migrations, then runs the typecheck, the build and the browser tests on every push and pull request,
+and builds the production containers and checks them with `deploy/smoke_test.py`.
 
 ## How it fits together
 
@@ -84,4 +87,6 @@ checks the migrations, then runs the typecheck, the build and the browser tests 
 
 - Work on a feature branch, then open a pull request to `main`.
 - Database changes need an Alembic migration (`backend/README.md`, *Database migrations*).
+- API changes: run `python -m app.export_openapi` from `backend/` to update `docs/api/openapi.json` (a test checks it).
+- Note user-visible changes in [`CHANGELOG.md`](CHANGELOG.md).
 - Never commit `backend/.env`, databases, recordings or the MediaMTX binary (all git-ignored).

@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
+from . import __version__
 from .config import get_settings
 from .database import SessionLocal, engine
 from .middleware import ConcurrencyLimitMiddleware, RequestGuardMiddleware, SecurityHeadersMiddleware
@@ -127,7 +128,7 @@ def create_app() -> FastAPI:
         title="ArenaHub API",
         description="One platform for sports & esports tournaments: teams, fixtures, brackets, "
         "results and live video.",
-        version="0.2.0",
+        version=__version__,
         lifespan=lifespan,
     )
     # Outermost last: headers wrap everything (even 429s and errors), CORS lets browsers read a 429.
@@ -147,7 +148,7 @@ def create_app() -> FastAPI:
     @app.get(f"{API_PREFIX}/health", tags=["health"])
     async def health():
         media_ok = (await get_media().all_statuses()) is not None
-        return {"status": "ok", "media_server": "ok" if media_ok else "unreachable"}
+        return {"status": "ok", "version": __version__, "media_server": "ok" if media_ok else "unreachable"}
 
     return app
 

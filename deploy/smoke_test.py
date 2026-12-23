@@ -132,6 +132,8 @@ def api_checks(site: Site) -> None:
     status, body = site.json("GET", "/api/v1/health")
     check(status == 200 and body and body.get("status") == "ok", "API answers through the proxy", f"{status} {body}")
     check(bool(body) and body.get("media_server") == "ok", "API reaches the media server", f"{body}")
+    if body and body.get("version"):
+        print(f"      API version {body['version']}")
     status, h, _ = site.request("GET", "/api/v1/tournaments")
     check(status == 200, "public tournament list", f"{status}")
     check(h.get("X-Content-Type-Options") == "nosniff" and "Content-Security-Policy" in h, "API security headers")

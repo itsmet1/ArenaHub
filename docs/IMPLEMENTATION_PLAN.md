@@ -10,7 +10,7 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ## 0. Where we are today (updated December 2026)
 
-Sprints 1–5 are done, including cricket (live ball by ball and net run rate), groups followed by a knockout, following tournaments, and moderation with an audit log; Sprint 6 (hardening and release) is next.
+All six sprints are done and version 1.0.0 is released ([`CHANGELOG.md`](../CHANGELOG.md)). Sprint 6 hardened it (security, permission tests, a load test, accessibility) and added the deployment kit and the final documentation. What's left is putting it on a server, which is waiting on the choice of host, and the stretch goal (the AI helper).
 How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
@@ -28,7 +28,9 @@ How to run everything: [`README.md`](../README.md).
 | Groups + knockout: snake draw, group tables, bracket filled from the groups | ✅ Done (Sprint 5) |
 | Follow tournaments: Follow button, Following page, followers told of fixtures, live matches, results and the champion | ✅ Done (Sprint 5) |
 | Tournament moderation (hide / unhide with a reason) & audit log (admin page, organizer History) | ✅ Done (Sprint 5) |
-| Deployment | 📄 Example configs in [`deploy/`](../deploy); not deployed yet |
+| Hardening: security pass, permission matrix, load test, accessibility and phone QA | ✅ Done (Sprint 6) |
+| Deployment kit: Docker Compose, automatic HTTPS, smoke test in CI ([`deploy/README.md`](../deploy/README.md)) | ✅ Done (Sprint 6); not on a server yet (waiting on the host) |
+| Docs: [user guide](USER_GUIDE.md), [API overview](api/README.md) + [OpenAPI](api/openapi.json), [report and presentation outline](REPORT_OUTLINE.md), [changelog](../CHANGELOG.md) | ✅ Done (Sprint 6) |
 
 ---
 
@@ -580,7 +582,7 @@ Each sprint = 2 weeks, ends with a demo.
 - [x] Accessibility pass, mobile QA (`e2e/a11y.spec.ts`): an axe-core WCAG 2.1 AA scan of 29 pages for every role, on desktop and a 390 px phone, with no sideways scrolling allowed, plus a keyboard-only run (skip link, sign in, the menu, approving a team, the scorer's Start match). Fixed 144 low-contrast texts (a darker orange for text on light backgrounds), 56 controls whose spoken name didn't match the visible text, tables that scrolled without keyboard access, and four phone layouts that were wider than the screen (the score entry form, the home page title and table, the admin users table)
 - [x] Deployment kit (`deploy/README.md`): Docker Compose with PostgreSQL, the API, MediaMTX and Caddy (automatic HTTPS, same headers and CSP as the nginx example); the API migrates on start; `python -m app.make_admin` for the first admin; `deploy/smoke_test.py` checks a running site from outside, including an RTMP stream played back as HLS; CI builds the whole stack and runs it on every push
 - [ ] Deploy to a server and seed demo data (waiting on the choice of host)
-- [ ] Docs: README, API docs (OpenAPI), user guide per role, final report & presentation
+- [x] Docs: README, API overview (`docs/api/README.md`) with the exported OpenAPI (`docs/api/openapi.json`, kept current by a test), user guide per role (`docs/USER_GUIDE.md`), outline of the final report and presentation with a demo script (`docs/REPORT_OUTLINE.md`), `CHANGELOG.md`; version 1.0.0
 - [ ] Stretch if time: AI helper (read-only recaps/Q&A)
 **Demo**: final presentation on production URL.
 
@@ -592,7 +594,7 @@ Each sprint = 2 weeks, ends with a demo.
 | M3 | 6 | Fixtures/bracket/standings from real data |
 | M4 | 8 | Realtime live scoring working |
 | M5 | 10 | Feature complete (MVP) |
-| M6 | 12 | Deployed, tested, documented |
+| M6 | 12 | Deployed, tested, documented (tested and documented ✅; deployment waiting on the host) |
 
 ---
 
@@ -634,8 +636,7 @@ Everyone: write tests for their own code, review one PR per day.
 
 ---
 
-## 15. Immediate next steps
-1. Agree on this plan & team split.
-2. Create GitHub issues from the Sprint 1 checklist (one issue per checkbox).
-3. Scaffold `backend/` + `docker-compose.yml` and add React Router to the frontend.
-4. Implement auth end to end.
+## 15. Next steps (after 1.0.0)
+1. Choose a host and deploy ([`deploy/README.md`](../deploy/README.md)), then load the demo data for the presentation.
+2. Write the final report and rehearse the demo from [`REPORT_OUTLINE.md`](REPORT_OUTLINE.md).
+3. Stretch, if time allows: the AI helper (read-only recaps and Q&A, §5.8).
