@@ -10,7 +10,8 @@ export const followersLabel = (n: number) => `${n} following`
 
 /**
  * Follow / Following, with the follower count. The change shows at once and is undone if the
- * server refuses it. Signed-out visitors get a link to sign in; drafts can't be followed.
+ * server refuses it. Signed-out visitors get a link to sign in; drafts and hidden tournaments
+ * can't be followed.
  */
 export function FollowButton({ t, onChange, className }: {
   t: Tournament
@@ -21,7 +22,7 @@ export function FollowButton({ t, onChange, className }: {
   const { pathname, search } = useLocation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (t.status === 'draft') return null
+  if (t.status === 'draft' || t.hidden_at) return null // neither can be followed
 
   if (!user) {
     return (

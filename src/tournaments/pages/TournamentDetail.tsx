@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { CalendarDays, MapPin, Pencil, RotateCw, Trophy, UserPlus } from 'lucide-react'
+import { CalendarDays, EyeOff, MapPin, Pencil, RotateCw, Trophy, UserPlus } from 'lucide-react'
 import {
   ApiError,
   FORMAT_LABEL,
@@ -16,7 +16,9 @@ import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { GateMessage } from '@/app/Gate'
 import { Container, Empty, Loading, PageHeader, StatusBadge, ctaCls, formatDate, outlineCls, useLoad } from '@/app/kit'
-import { ErrorBar, Page, usePoll } from '@/app/ui'
+import { ErrorBar, Page, timeAgo, usePoll } from '@/app/ui'
+import { AuditList, PAGE } from '@/app/admin/AuditList'
+import { HideControl } from '@/app/admin/HideControl'
 import { BracketView } from '../BracketView'
 import { FixtureList } from '../FixtureList'
 import { OrganizerPanel } from '../OrganizerPanel'
@@ -156,6 +158,7 @@ function Detail({
             actions={
               <>
                 <FollowButton t={t} onChange={onTournament} />
+                {can.admin(user) ? <HideControl t={t} onChange={onTournament} /> : null}
                 {canRegister ? (
                   <Link to={`/tournaments/${t.id}/register`} className={ctaCls}>
                     <UserPlus className="size-4" aria-hidden /> Register a team
@@ -172,6 +175,21 @@ function Detail({
       </div>
 
       <Container className="gap-6">
+        {t.hidden_at ? (
+          <div role="status" className="flex items-start gap-3 border-2 border-primary bg-primary/10 px-4 py-3">
+            <EyeOff className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+            <div className="flex flex-col gap-1">
+              <strong className="font-mono text-xs uppercase tracking-widest text-primary">
+                Hidden by an admin {timeAgo(t.hidden_at).toLowerCase()}
+              </strong>
+              <span>{t.hidden_reason}</span>
+              <span className="text-sm opacity-70">
+                Only {owner && user?.id === t.organizer.id ? 'you' : 'its organizer'} and the admins can see this tournament until an admin unhides it.
+                Its teams, scorers and followers can't, and get no notices from it.
+              </span>
+            </div>
+          </div>
+        ) : null}
         {refreshError ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-primary px-4 py-3 text-primary-foreground">
             <span className="font-mono text-xs font-bold uppercase tracking-widest">
@@ -272,6 +290,11 @@ function Detail({
   )
 }
 
+/** Changes whenever something the history would record changes, so the list refetches. */
+const historyKey = (t: Tournament, matches: Match[]) =>
+  [t.id, t.status, t.hidden_at, t.approved_teams, t.pending_teams, t.venue, t.max_teams,
+   ...matches.map((m) => `${m.id}:${m.status}:${m.home_score}-${m.away_score}:${m.scheduled_at}:${m.scorer?.id}:${m.venue}`)].join('|')
+
 function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match[]; owner: boolean; reload: () => void }) {
   const facts = [
     { label: 'Organizer', value: t.organizer.name },
@@ -309,6 +332,16 @@ function Overview({ t, matches, owner, reload }: { t: Tournament; matches: Match
         <div className="lg:col-span-5">
           <OrganizerPanel t={t} matches={matches} onChange={reload} />
         </div>
+      ) : null}
+      {owner ? (
+        <section className="flex flex-col gap-3 lg:col-span-12" aria-labelledby="history-heading">
+          <h2 id="history-heading" className="font-mono text-xs uppercase tracking-widest opacity-70">History</h2>
+          <AuditList
+            showTournament={false}
+            filterKey={historyKey(t, matches)}
+            load={(beforeId) => tournamentsApi.auditLog(t.id, { beforeId, limit: PAGE })}
+          />
+        </section>
       ) : null}
     </div>
   )

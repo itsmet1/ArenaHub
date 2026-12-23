@@ -852,6 +852,75 @@ test('a viewer follows on a phone, hears a match go live in the bell, then unfol
   await viewerApi.api.dispose()
 })
 
+test('an admin hides a tournament, the organizer is told why, and the audit log shows it', async ({ browser }) => {
+  const org = await apiAs('organizer@arenahub.dev')
+  const t = await (await org.api.post('/api/v1/tournaments', {
+    headers: org.headers,
+    data: { name: 'Prize Draw Cup', sport: 'football', format: 'knockout', max_teams: 4, min_squad: 1, max_squad: 5 },
+  })).json()
+  expect((await org.api.patch(`/api/v1/tournaments/${t.id}/status`, { headers: org.headers, data: { status: 'registration_open' } })).ok()).toBeTruthy()
+
+  const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const admin = await adminCtx.newPage()
+  admin.on('pageerror', (e) => consoleErrors.push(e.message))
+  await signIn(admin, 'admin@arenahub.dev')
+  await admin.getByRole('link', { name: 'Admin', exact: true }).first().click()
+  await admin.waitForURL(/\/admin\/users$/)
+  await admin.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Tournaments' }).click()
+  await admin.getByRole('searchbox', { name: 'Search tournaments' }).fill('Prize Draw')
+  const row = admin.locator('li', { hasText: 'Prize Draw Cup' })
+  await row.getByRole('button', { name: 'Hide' }).click()
+  const hideButton = row.getByRole('button', { name: 'Hide tournament' })
+  await expect(hideButton).toBeDisabled() // a reason is required
+  await row.getByLabel('Why hide Prize Draw Cup?').fill('Spam: prizes for signing up, not a real tournament.')
+  await hideButton.click()
+  await expect(row).toContainText('Spam: prizes for signing up')
+  await expect(row.getByRole('button', { name: 'Unhide' })).toBeVisible()
+
+  // Gone for everyone else.
+  const visitor = await (await browser.newContext()).newPage()
+  await visitor.goto(`/tournaments/${t.id}`)
+  await expect(visitor.getByText('No such tournament')).toBeVisible()
+  await visitor.goto('/tournaments')
+  await expect(visitor.getByRole('heading', { name: 'Campus Cup' })).toBeVisible()
+  await expect(visitor.getByRole('heading', { name: 'Prize Draw Cup' })).toHaveCount(0)
+
+  // The organizer still sees it, with the reason, the notice and the history.
+  const notes = await (await org.api.get('/api/v1/notifications', { headers: org.headers })).json()
+  expect(notes[0].type).toBe('tournament_hidden')
+  const orgCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const organizer = await orgCtx.newPage()
+  await signIn(organizer, 'organizer@arenahub.dev')
+  await organizer.goto(`/tournaments/${t.id}`)
+  const banner = organizer.getByRole('status').filter({ hasText: 'Hidden by an admin' })
+  await expect(banner).toContainText('Spam: prizes for signing up, not a real tournament.')
+  await expect(banner).toContainText('Only you and the admins can see this tournament')
+  const history = organizer.getByRole('region', { name: 'History' })
+  await expect(history).toContainText('Hid Prize Draw Cup')
+  await expect(history).toContainText('Created Prize Draw Cup')
+  const overflow = await organizer.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  // The admin finds it in the audit log, sees what changed, and unhides it from the tournament page.
+  await row.getByRole('link', { name: 'History' }).click()
+  await admin.waitForURL(new RegExp(`/admin/audit\\?tournament=${t.id}$`))
+  const first = admin.getByRole('list', { name: 'Audit log' }).getByRole('listitem').first()
+  await expect(first).toContainText('Hid Prize Draw Cup: Spam: prizes for signing up')
+  await expect(first).toContainText('Admin (@admin)')
+  await first.getByText('Before and after').click()
+  await expect(first.getByText('reason')).toBeVisible()
+  await admin.goto(`/tournaments/${t.id}`)
+  await admin.getByRole('button', { name: 'Unhide' }).click()
+  await expect(admin.getByText('Hidden by an admin')).toHaveCount(0)
+  await visitor.goto(`/tournaments/${t.id}`)
+  await expect(visitor.getByRole('heading', { name: 'Prize Draw Cup' })).toBeVisible()
+
+  await adminCtx.close()
+  await orgCtx.close()
+  await visitor.context().close()
+  await org.api.dispose()
+})
+
 test('no browser console errors during the run', async () => {
   expect(consoleErrors).toEqual([])
 })

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { RequireUser } from '../Gate'
 import { Container, Loading, PageHeader, useLoad } from '../kit'
 import { ErrorBar, Page, Segmented, inputCls } from '../ui'
+import { AdminTabs } from '../admin/AdminTabs'
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[]
 
@@ -48,6 +49,7 @@ function Users() {
           }
           meta={<span className="opacity-80">Sign-up offers Viewer, Player, and Captain. Hand out Organizer and Scorer here.</span>}
         />
+        <AdminTabs />
         <Segmented<'' | Role>
           label="Filter by role"
           value={filter}

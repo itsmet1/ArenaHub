@@ -329,7 +329,40 @@ export type Tournament = {
   followers: number
   /** Whether the signed-in user follows it. */
   following: boolean
+  /** Set while an admin has hidden it (only its organizer and admins see it then). */
+  hidden_at: string | null
+  hidden_reason: string | null
+  hidden_by: UserBrief | null
   created_at: string
+}
+
+/** One audit log entry: who changed what, and the values before and after. */
+export type AuditEntry = {
+  id: number
+  action: string
+  entity: 'tournament' | 'team' | 'match' | 'user' | 'channel'
+  entity_id: number | null
+  tournament_id: number | null
+  /** null once the tournament (a draft) has been deleted. */
+  tournament: { id: number; name: string } | null
+  actor: UserBrief | null
+  summary: string
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+  created_at: string
+}
+
+export type AuditFilter = { tournamentId?: number; actorId?: number; action?: string; beforeId?: number; limit?: number }
+
+const auditQuery = (f: AuditFilter) => {
+  const q = new URLSearchParams()
+  if (f.tournamentId) q.set('tournament_id', String(f.tournamentId))
+  if (f.actorId) q.set('actor_id', String(f.actorId))
+  if (f.action) q.set('action', f.action)
+  if (f.beforeId) q.set('before_id', String(f.beforeId))
+  if (f.limit) q.set('limit', String(f.limit))
+  const qs = q.toString()
+  return qs ? `?${qs}` : ''
 }
 
 export type TournamentInput = {
@@ -571,6 +604,9 @@ export const tournamentsApi = {
     return req<Tournament[]>(`/tournaments${qs ? `?${qs}` : ''}`)
   },
   get: (id: number | string) => req<Tournament>(`/tournaments/${id}`),
+  /** The tournament's history (its organizer and admins). */
+  auditLog: (id: number, f: Pick<AuditFilter, 'beforeId' | 'limit'> = {}) =>
+    req<AuditEntry[]>(`/tournaments/${id}/audit-log${auditQuery(f)}`),
   /** Follow (true) or unfollow (false); both are safe to repeat. Returns the updated tournament. */
   setFollowing: (id: number, follow: boolean) =>
     req<Tournament>(`/tournaments/${id}/follow`, json(follow ? 'PUT' : 'DELETE')),
@@ -628,6 +664,19 @@ export const usersApi = {
   lookup: (username: string) => req<UserBrief[]>(`/users/lookup?username=${encodeURIComponent(username)}`),
   setRole: (id: number, role: Role) => req<User>(`/users/${id}/role`, json('PATCH', { role })),
   setActive: (id: number, active: boolean) => req<User>(`/users/${id}/active?active=${active}`, json('PATCH')),
+}
+
+export const adminApi = {
+  tournaments: (f: { q?: string; hidden?: boolean } = {}) => {
+    const q = new URLSearchParams()
+    if (f.q?.trim()) q.set('q', f.q.trim())
+    if (f.hidden !== undefined) q.set('hidden', String(f.hidden))
+    const qs = q.toString()
+    return req<Tournament[]>(`/admin/tournaments${qs ? `?${qs}` : ''}`)
+  },
+  hide: (id: number, reason: string) => req<Tournament>(`/admin/tournaments/${id}/hide`, json('POST', { reason })),
+  unhide: (id: number) => req<Tournament>(`/admin/tournaments/${id}/unhide`, json('POST')),
+  auditLog: (f: AuditFilter = {}) => req<AuditEntry[]>(`/admin/audit-log${auditQuery(f)}`),
 }
 
 export const notificationsApi = {

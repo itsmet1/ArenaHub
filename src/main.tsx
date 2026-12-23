@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy, useEffect, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Cursor } from '@/components/Cursor'
 import { AuthProvider } from '@/lib/auth'
 import './index.css'
@@ -20,6 +20,8 @@ const Register = page(() => import('@/app/pages/Register'), (m) => m.Register)
 const ForgotPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ForgotPassword)
 const ResetPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ResetPassword)
 const AdminUsers = page(() => import('@/app/pages/AdminUsers'), (m) => m.AdminUsers)
+const AdminTournaments = page(() => import('@/app/admin/AdminTournaments'), (m) => m.AdminTournaments)
+const AdminAudit = page(() => import('@/app/admin/AdminAudit'), (m) => m.AdminAudit)
 const Notifications = page(() => import('@/app/pages/Notifications'), (m) => m.Notifications)
 const TournamentList = page(() => import('@/tournaments/pages/TournamentList'), (m) => m.TournamentList)
 const TournamentDetail = page(() => import('@/tournaments/pages/TournamentDetail'), (m) => m.TournamentDetail)
@@ -96,7 +98,10 @@ createRoot(document.getElementById('root')!).render(
             <Route path="matches/:id" element={<MatchPage />} />
             <Route path="my-player" element={<MyPlayer />} />
             <Route path="player-teams/:teamId" element={<PlayerTeamDetails />} />
+            <Route path="admin" element={<Navigate to="/admin/users" replace />} />
             <Route path="admin/users" element={<AdminUsers />} />
+            <Route path="admin/tournaments" element={<AdminTournaments />} />
+            <Route path="admin/audit" element={<AdminAudit />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="*" element={<App />} />
           </Route>
