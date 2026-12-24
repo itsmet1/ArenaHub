@@ -52,10 +52,32 @@ class Settings(BaseSettings):
     public_hls_url: str = "/media/hls"
     public_playback_url: str = "/media/playback"
 
+    # Abuse limits (per minute). Sign-in, sign-up and password reset have their own, stricter
+    # limits in services/rate_limit.py. Writes are counted per signed-in user, or per client address
+    # for visitors; live scoring (events, undo, clock) gets a bigger budget so a busy match never stalls.
+    write_limit_per_minute: int = 120
+    live_write_limit_per_minute: int = 600
+    guest_write_limit_per_minute: int = 30
+    # Requests handled at once (the rest queue). Keep it below both the 40 worker threads and the
+    # database pool (40 connections, see database.py), or a burst can deadlock them.
+    max_concurrent_requests: int = 32
+    # Largest request body the API accepts (the biggest real one, a full squad, is a few KB).
+    max_body_bytes: int = 1_000_000
+
     @model_validator(mode="after")
-    def _require_real_secret_in_production(self):
-        if self.env == "production" and (self.secret_key == DEV_SECRET or len(self.secret_key) < 32):
+    def _check_production_settings(self):
+        if "*" in self.cors_origins:
+            # The refresh-token cookie needs credentialed CORS, which must name its origins.
+            raise ValueError("ARENAHUB_CORS_ORIGINS must list the app's origins; '*' is not allowed")
+        if self.env != "production":
+            return self
+        if self.secret_key == DEV_SECRET or len(self.secret_key) < 32:
             raise ValueError("ARENAHUB_SECRET_KEY must be set to a random string of 32+ characters in production")
+        insecure = [o for o in self.cors_origins if not o.startswith("https://")]
+        if insecure:
+            raise ValueError(f"ARENAHUB_CORS_ORIGINS must use https:// in production (got {', '.join(insecure)})")
+        if not self.app_base_url.startswith("https://"):
+            raise ValueError("ARENAHUB_APP_BASE_URL must use https:// in production (it goes into reset emails)")
         return self
 
 

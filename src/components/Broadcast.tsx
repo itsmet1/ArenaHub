@@ -54,7 +54,7 @@ function Node({ icon: Icon, title, note, active }: { icon: typeof Camera; title:
     >
       <Icon className="size-5" aria-hidden />
       <span className="text-lg font-bold uppercase leading-tight">{title}</span>
-      <span className="font-mono text-xs leading-relaxed opacity-70">{note}</span>
+      <span className={cn('font-mono text-xs leading-relaxed', !active && 'opacity-70')}>{note}</span>
     </div>
   )
 }

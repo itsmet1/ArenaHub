@@ -1,10 +1,19 @@
 """Request and response shapes (Pydantic). Validation happens here."""
-from datetime import datetime
-from typing import List, Literal, Optional
+from datetime import datetime, timezone
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from .models import MatchStatus, Role, TeamStatus, TournamentFormat, TournamentStatus
+
+
+def _as_utc(v: datetime) -> datetime:
+    # Times are stored in UTC. SQLite hands them back without the offset; mark them as UTC so
+    # browsers don't read them as local time (PostgreSQL keeps the offset already).
+    return v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v
+
+
+UTCDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class ORM(BaseModel):
@@ -76,11 +85,44 @@ class TournamentIn(BaseModel):
     points_win: int = Field(default=3, ge=0, le=10)
     points_draw: int = Field(default=1, ge=0, le=10)
     points_loss: int = Field(default=0, ge=0, le=10)
+    # Cricket only (left out: 20). Ignored for other sports.
+    overs_per_innings: int | None = Field(default=None, ge=1, le=50)
+    # Groups format only (left out: 2 groups, 2 going through from each). Ignored for other formats.
+    group_count: int | None = Field(default=None, ge=2, le=8)
+    advance_per_group: int | None = Field(default=None, ge=1, le=4)
 
     @model_validator(mode="after")
     def check_squad(self):
         if self.min_squad > self.max_squad:
             raise ValueError("min_squad can't be larger than max_squad")
+        return self
+
+    @model_validator(mode="after")
+    def cricket_defaults(self):
+        from .services.sports import CRICKET_POINTS, DEFAULT_OVERS, is_cricket
+
+        if not is_cricket(self.sport):
+            self.overs_per_innings = None
+            return self
+        if self.overs_per_innings is None:
+            self.overs_per_innings = DEFAULT_OVERS
+        # Cricket tables usually give 2 for a win and 1 for a tie or no result.
+        if not {"points_win", "points_draw", "points_loss"} & self.model_fields_set:
+            self.points_win, self.points_draw, self.points_loss = CRICKET_POINTS
+        return self
+
+    @model_validator(mode="after")
+    def group_defaults(self):
+        from .services.groups import DEFAULT_ADVANCE, DEFAULT_GROUPS, settings_problem
+
+        if self.format != TournamentFormat.groups:
+            self.group_count = self.advance_per_group = None
+            return self
+        self.group_count = self.group_count or DEFAULT_GROUPS
+        self.advance_per_group = self.advance_per_group or DEFAULT_ADVANCE
+        problem = settings_problem(self.group_count, self.advance_per_group, self.max_teams)
+        if problem:
+            raise ValueError(problem)
         return self
 
 
@@ -91,8 +133,11 @@ class TournamentUpdate(BaseModel):
     venue: str | None = None
     rules: str | None = None
     max_teams: int | None = Field(default=None, ge=2, le=64)
+    overs_per_innings: int | None = Field(default=None, ge=1, le=50)  # cricket only
+    group_count: int | None = Field(default=None, ge=2, le=8)  # groups format only
+    advance_per_group: int | None = Field(default=None, ge=1, le=4)  # groups format only
 
-    @field_validator("name", "max_teams")
+    @field_validator("name", "max_teams", "overs_per_innings", "group_count", "advance_per_group")
     @classmethod
     def _not_null(cls, v):
         # Leaving a field out means "don't change it"; an explicit null can't clear a required field.
@@ -122,11 +167,20 @@ class TournamentOut(ORM):
     points_win: int
     points_draw: int
     points_loss: int
+    overs_per_innings: int | None
+    group_count: int | None = None
+    advance_per_group: int | None = None
     organizer: UserBrief
     champion_team_id: int | None
     approved_teams: int = 0
     pending_teams: int = 0
-    created_at: datetime
+    followers: int = 0  # how many users follow it (never who)
+    following: bool = False  # whether the signed-in user follows it
+    # Moderation (only its organizer and admins can see a hidden tournament at all)
+    hidden_at: UTCDatetime | None = None
+    hidden_reason: str | None = None
+    hidden_by: UserBrief | None = None
+    created_at: UTCDatetime
 
 
 # ---------- Teams ----------
@@ -181,9 +235,10 @@ class TeamOut(ORM):
     name: str
     status: TeamStatus
     review_note: str | None
+    group_label: str | None = None
     captain: UserBrief
     players: list[PlayerOut]
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class TeamBrief(ORM):
@@ -209,6 +264,40 @@ class MatchOut(ORM):
     venue: str | None
     scorer: UserBrief | None
     next_match_id: int | None
+    # Groups format: the group of a group-stage match (null = knockout), and where an empty knockout
+    # slot is filled from once the groups finish ("A1" = Group A winner, "B2" = Group B runner-up).
+    group_label: str | None = None
+    home_from: str | None = None
+    away_from: str | None = None
+    # Cricket only (null otherwise): runs are the scores above; balls are legal deliveries.
+    home_wickets: int | None = None
+    away_wickets: int | None = None
+    home_balls: int | None = None
+    away_balls: int | None = None
+    batted_first_team_id: int | None = None
+    no_result: bool = False
+    knockout: bool = False  # needs a winner (a knockout match, also the knockout after groups)
+    overs_per_innings: int | None = None  # set only for cricket matches
+    result_text: str | None = None  # cricket: "CSE Strikers won by 23 runs", "No result", ...
+    live_text: str | None = None  # cricket while live: "Civil Royals need 5 from 9 balls · RRR 3.33"
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _cricket(cls, data, handler):
+        out = handler(data)
+        tournament = getattr(data, "tournament", None)  # only when built from a Match row
+        if tournament is not None:
+            from .services.cricket import live_text, result_text
+            from .services.fixtures import is_knockout_match
+
+            out.knockout = is_knockout_match(data)
+            from .services.sports import DEFAULT_OVERS, is_cricket
+
+            if is_cricket(tournament.sport):
+                out.overs_per_innings = tournament.overs_per_innings or DEFAULT_OVERS
+                out.result_text = result_text(data)
+                out.live_text = live_text(data)
+        return out
 
 
 class MatchWithTournament(MatchOut):
@@ -230,10 +319,87 @@ class MatchUpdate(BaseModel):
 
 
 class ResultIn(BaseModel):
-    home_score: int = Field(ge=0, le=999)
-    away_score: int = Field(ge=0, le=999)
-    # Knockout only: needed when the score is level (e.g. decided on penalties).
+    # Runs in cricket. Left out only for a cricket match with no result.
+    home_score: int | None = Field(default=None, ge=0, le=999)
+    away_score: int | None = Field(default=None, ge=0, le=999)
+    # Knockout only: needed when the score is level (e.g. decided on penalties or a super over).
     winner_team_id: int | None = None
+    # Cricket only (required there unless no_result): wickets lost, overs faced as "18.3", batting order.
+    home_wickets: int | None = Field(default=None, ge=0, le=10)
+    away_wickets: int | None = Field(default=None, ge=0, le=10)
+    home_overs: str | None = Field(default=None, max_length=6)
+    away_overs: str | None = Field(default=None, max_length=6)
+    batted_first_team_id: int | None = None
+    no_result: bool = False  # cricket: abandoned, e.g. rain
+
+    @model_validator(mode="after")
+    def _scores_unless_no_result(self):
+        if not self.no_result and (self.home_score is None or self.away_score is None):
+            raise ValueError("Enter both scores")
+        return self
+
+
+class EventIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=20)  # e.g. "goal", "yellow", "map_win", "point", "period"
+    team_id: int | None = None
+    player_id: int | None = None
+    value: int = Field(default=1, ge=0, le=10)  # points sports: 1, 2 or 3; cricket runs: 0 (a dot ball) to 7
+    minute: int | None = Field(default=None, ge=0, le=300)  # filled from the match clock when left out
+    period: str | None = Field(default=None, max_length=20)  # only for kind "period"
+    # Set by the scorer's device; sending the same id again returns the first event instead of a copy.
+    client_id: str | None = Field(default=None, max_length=64)
+
+
+class ClockIn(BaseModel):
+    action: Literal["start", "stop", "set"]
+    seconds: int | None = Field(default=None, ge=0, le=6 * 3600)  # for "set"
+
+
+class ConfirmIn(BaseModel):
+    # Knockout only, when the score is level (e.g. decided on penalties or a super over).
+    winner_team_id: int | None = None
+    no_result: bool = False  # cricket league only: abandoned, e.g. rain stopped play
+
+
+class EventOut(ORM):
+    id: int
+    seq: int
+    kind: str
+    team_id: int | None
+    player_id: int | None
+    player_name: str | None
+    value: int
+    minute: int | None
+    period: str | None
+    created_at: UTCDatetime
+    voided: bool
+
+
+class RosterPlayer(ORM):
+    id: int
+    name: str
+    jersey_number: int | None
+    position: str | None
+
+
+class MatchLive(MatchOut):
+    """One match with everything a live page or scorer console needs."""
+    version: int
+    period: str | None
+    clock_seconds: int  # at the moment of this response
+    clock_running: bool
+    started_at: UTCDatetime | None
+    finished_at: UTCDatetime | None
+    tournament_name: str
+    tournament_format: TournamentFormat
+    sport: str
+    rules: dict | None  # None: no live scoring for this sport (enter the result instead)
+    events: List[EventOut]
+    can_score: bool
+    can_confirm: bool
+    # Only for people who may score (to pick a goal's scorer); empty for everyone else.
+    home_players: List[RosterPlayer] = []
+    away_players: List[RosterPlayer] = []
 
 
 class GenerateFixturesIn(BaseModel):
@@ -253,6 +419,11 @@ class StandingRow(BaseModel):
     goals_against: int = 0
     goal_difference: int = 0
     points: int = 0
+    # Cricket: goals_for / goals_against hold runs. NRR is rounded to 3 places (None: no overs yet).
+    no_result: int = 0
+    balls_faced: int = 0
+    balls_bowled: int = 0
+    nrr: float | None = None
 
 
 class StatLeader(BaseModel):
@@ -260,13 +431,44 @@ class StatLeader(BaseModel):
     value: int
 
 
-class StandingsOut(BaseModel):
+class GroupTable(BaseModel):
+    label: str  # "A"
     table: list[StandingRow]
+    advance: int  # the top this many go through to the knockout
+    complete: bool  # every match of the group is completed
+
+
+class StandingsOut(BaseModel):
+    table: list[StandingRow]  # empty for the groups format: see groups
+    groups: list[GroupTable] = []
     most_wins: StatLeader | None
     best_attack: StatLeader | None
     best_defence: StatLeader | None
     matches_played: int
     matches_total: int
+    cricket: bool = False  # ranked by points, then net run rate
+
+
+class PlayerStat(BaseModel):
+    player_name: str
+    team_id: int
+    team_name: str
+    value: int  # goals, maps or points, per the sport's score_unit
+    matches: int
+
+
+class TeamCards(BaseModel):
+    team_id: int
+    team_name: str
+    yellow: int = 0
+    red: int = 0
+
+
+class StatsOut(BaseModel):
+    score_unit: str | None  # None: no live scoring for this sport, so no stats
+    top_scorers: list[PlayerStat]
+    cards: list[TeamCards]
+    matches_with_events: int
 
 
 # ---------- Notifications ----------
@@ -276,7 +478,7 @@ class NotificationOut(ORM):
     message: str
     link: str | None
     is_read: bool
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 # ---------- Live streaming ----------
@@ -319,6 +521,16 @@ class Scoreboard(BaseModel):
     clock: str
     # True when the score is the linked fixture's confirmed result rather than typed in the studio.
     official: bool = False
+    # Where the score comes from: "studio" (typed in), "live" (the linked match's scorer) or "official".
+    source: Literal["studio", "live", "official"] = "studio"
+    # Live matches only: the period and the match clock, which viewers run on from this snapshot.
+    period: Optional[str] = None
+    clock_seconds: Optional[int] = None
+    clock_running: bool = False
+    # Cricket only: wickets next to the runs, and one line about the match (the chase, or the result).
+    home_wickets: Optional[int] = None
+    away_wickets: Optional[int] = None
+    note: Optional[str] = None
 
 
 class MatchLink(BaseModel):
@@ -363,12 +575,22 @@ class ChannelOut(BaseModel):
     sport: Sport
     description: str
     record: bool
-    created_at: datetime
-    last_live_at: Optional[datetime]
+    created_at: UTCDatetime
+    last_live_at: Optional[UTCDatetime]
     scoreboard: Scoreboard
     match: Optional[MatchLink] = None
     playback: PlaybackUrls
     status: LiveOut
+    # "Stop stream": encoders are refused until the owner allows streaming again.
+    stopped_at: Optional[UTCDatetime] = None
+    # True for the owner/admin and for the organizer of the linked fixture's tournament.
+    can_stop: bool = False
+
+
+class ChannelStopped(BaseModel):
+    channel: ChannelOut
+    # True: the encoder was disconnected; False: nothing was publishing; None: media server unreachable.
+    kicked: Optional[bool]
 
 
 class IngestOut(BaseModel):
@@ -408,3 +630,35 @@ class MediaAuthRequest(BaseModel):
 
 class ChannelList(BaseModel):
     items: List[ChannelOut]
+
+
+# ---------- Audit log ----------
+class TournamentBrief(ORM):
+    id: int
+    name: str
+
+
+class AuditOut(ORM):
+    id: int
+    action: str
+    entity: str
+    entity_id: int | None
+    tournament_id: int | None
+    tournament: TournamentBrief | None  # None once the tournament (a draft) is deleted
+    actor: UserBrief | None
+    summary: str
+    before: dict | None
+    after: dict | None
+    created_at: UTCDatetime
+
+
+class HideIn(BaseModel):
+    reason: str = Field(min_length=5, max_length=300)
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if len(v) < 5:
+            raise ValueError("Give a reason of at least 5 characters")
+        return v

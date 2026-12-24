@@ -22,7 +22,7 @@ function List() {
           tag="Team captain"
           title={
             <>
-              My <span className="text-primary">teams</span>
+              My <span className="text-primary-ink">teams</span>
             </>
           }
           actions={

@@ -37,7 +37,7 @@ export function TeamCard({ team, canReview, onChange }: { team: Team; canReview:
         <span className="flex flex-col gap-1">
           <span className="display text-3xl md:text-4xl">{team.name}</span>
           <span className="font-mono text-[10px] uppercase tracking-widest opacity-60">
-            Captain {team.captain.name} · {team.players.length} players
+            {team.group_label ? `Group ${team.group_label} · ` : ''}Captain {team.captain.name} · {team.players.length} players
           </span>
         </span>
         <span className="flex items-center gap-3">
@@ -64,7 +64,7 @@ export function TeamCard({ team, canReview, onChange }: { team: Team; canReview:
               <ol className="grid gap-px bg-foreground/15 sm:grid-cols-2 lg:grid-cols-3">
                 {team.players.map((p, i) => (
                   <li key={p.id} className="flex items-center gap-3 bg-background px-3 py-2">
-                    <span className="w-8 font-mono text-xs text-primary">
+                    <span className="w-8 font-mono text-xs text-primary-ink">
                       {p.jersey_number != null ? `#${p.jersey_number}` : String(i + 1).padStart(2, '0')}
                     </span>
                     <span className="font-semibold">{p.name}</span>
@@ -91,7 +91,7 @@ export function TeamCard({ team, canReview, onChange }: { team: Team; canReview:
                     </Btn>
                     <Btn
                       variant="ghost"
-                      className="text-primary"
+                      className="text-primary-ink"
                       disabled={busy || team.status === 'rejected'}
                       onClick={() => decide('rejected')}
                     >

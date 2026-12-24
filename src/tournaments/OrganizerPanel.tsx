@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Lock, LockOpen, RotateCcw, Shuffle, Trash2, Zap } from 'lucide-react'
-import { tournamentsApi, type Match, type Tournament, type TournamentStatus } from '@/lib/api'
+import { minTeamsForGroups, tournamentsApi, type Match, type Tournament, type TournamentStatus } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ConfirmButton } from '@/app/kit'
 import { ErrorBar } from '@/app/ui'
 
-const STEPS: { key: TournamentStatus; label: string }[] = [
+// `short` fits a fifth of a phone screen.
+const STEPS: { key: TournamentStatus; label: string; short?: string }[] = [
   { key: 'draft', label: 'Draft' },
-  { key: 'registration_open', label: 'Registration' },
+  { key: 'registration_open', label: 'Registration', short: 'Sign-up' },
   { key: 'registration_closed', label: 'Review' },
   { key: 'in_progress', label: 'Matches' },
   { key: 'completed', label: 'Done' },
@@ -58,7 +59,8 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
   }
   const setStatus = (s: TournamentStatus) => run(() => tournamentsApi.setStatus(t.id, s))
   const step = STEPS.findIndex((s) => s.key === t.status)
-  const hasResults = matches.some((m) => m.status === 'completed' && !m.is_bye)
+  // Same rule as the API: once any match has started, the fixtures can't be reset.
+  const hasResults = matches.some((m) => m.status !== 'scheduled' && !m.is_bye)
   const scheduled = matches.filter((m) => !m.is_bye && m.status !== 'completed')
   // Only matches whose two teams are known can be scored; later rounds (TBD vs TBD) don't count yet.
   const unassigned = scheduled.filter((m) => m.home_team && m.away_team && !m.scorer).length
@@ -72,13 +74,20 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
             key={s.key}
             aria-current={i === step ? 'step' : undefined}
             className={cn(
-              'px-1 py-2 text-center font-mono text-[9px] uppercase tracking-widest sm:text-[10px]',
-              i < step && 'bg-foreground opacity-50',
+              'px-1 py-2 text-center font-mono text-[10px] uppercase tracking-wider sm:tracking-widest',
+              i < step && 'bg-foreground text-background/75',
               i === step && 'bg-primary font-bold text-primary-foreground',
-              i > step && 'bg-foreground opacity-30',
+              i > step && 'bg-foreground text-background/60',
             )}
           >
-            {s.label}
+            {s.short ? (
+              <>
+                <span className="sm:hidden">{s.short}</span>
+                <span className="hidden sm:inline">{s.label}</span>
+              </>
+            ) : (
+              s.label
+            )}
           </li>
         ))}
       </ol>
@@ -111,8 +120,8 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
       {t.status === 'registration_open' ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm opacity-80">
-            <strong className="text-primary">{t.approved_teams}</strong> approved ·{' '}
-            <strong className="text-primary">{t.pending_teams}</strong> waiting for review (Teams tab).
+            <strong className="text-primary-ink">{t.approved_teams}</strong> approved ·{' '}
+            <strong className="text-primary-ink">{t.pending_teams}</strong> waiting for review (Teams tab).
           </p>
           <button type="button" className={bigBtn} disabled={busy} onClick={() => setStatus('registration_closed')}>
             <Lock className="size-4" aria-hidden /> Close registration
@@ -123,11 +132,21 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
       {t.status === 'registration_closed' ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm opacity-80">
-            <strong className="text-primary">{t.approved_teams}</strong> approved teams get fixtures
-            {t.format === 'knockout' ? ' (top seeds get byes if the count isn’t a power of two)' : ''}.
+            <strong className="text-primary-ink">{t.approved_teams}</strong> approved teams get fixtures
+            {t.format === 'knockout' ? ' (top seeds get byes if the count isn’t a power of two)' : ''}
+            {t.format === 'groups' && t.group_count && t.advance_per_group
+              ? `: dealt into ${t.group_count} groups in a snake (A B, then B A …); the top ${t.advance_per_group} of each go into a knockout bracket that is created now and fills in when the groups finish`
+              : ''}
+            .
           </p>
+          {t.format === 'groups' && t.group_count && t.advance_per_group && t.approved_teams < minTeamsForGroups(t.group_count, t.advance_per_group) ? (
+            <p className="text-xs opacity-60">
+              {t.group_count} groups with {t.advance_per_group} going through need at least{' '}
+              {minTeamsForGroups(t.group_count, t.advance_per_group)} approved teams.
+            </p>
+          ) : null}
           <DarkToggle label="Random draw (off = registration order)" checked={shuffle} onChange={setShuffle} />
-          {t.format === 'league' ? <DarkToggle label="Home and away" checked={double} onChange={setDouble} /> : null}
+          {t.format !== 'knockout' ? <DarkToggle label="Home and away" checked={double} onChange={setDouble} /> : null}
           <button
             type="button"
             className={bigBtn}
@@ -150,7 +169,7 @@ export function OrganizerPanel({ t, matches, onChange }: { t: Tournament; matche
             {unassigned ? (
               <>
                 {' '}
-                · <strong className="text-primary">
+                · <strong className="text-primary-ink">
                   {unassigned} ready {unassigned === 1 ? 'match' : 'matches'} without a scorer
                 </strong>
               </>

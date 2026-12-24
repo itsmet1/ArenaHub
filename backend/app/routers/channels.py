@@ -7,6 +7,10 @@ from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
 from ..database import get_db
+from ..services import cricket, scoring
+from ..services.audit import audit
+from ..services.moderation import can_view
+from ..services.sports import is_cricket
 from ..services.media import LiveStatus, MediaClient, get_media
 from ..models import (
     Channel,
@@ -25,6 +29,7 @@ from ..schemas import (
     ChannelCreated,
     ChannelList,
     ChannelOut,
+    ChannelStopped,
     ChannelUpdate,
     IngestOut,
     LiveOut,
@@ -45,6 +50,22 @@ def can_manage(user: Optional[User], ch: Channel) -> bool:
     return user is not None and (user.role == Role.admin or user.id == ch.owner_id)
 
 
+def log_channel(db: Session, user: User, ch: Channel, action: str, summary: str) -> None:
+    """Audit a stop/resume; filed under the linked match's tournament, if any."""
+    audit(db, user, action, summary, entity="channel", entity_id=ch.id,
+          tournament=ch.match.tournament_id if ch.match else None,
+          before={"stopped": action == "channel.resumed"}, after={"stopped": action == "channel.stopped"})
+
+
+def can_stop(user: Optional[User], ch: Channel) -> bool:
+    """The channel's owner or an admin, and the organizer whose fixture the stream shows (so
+    confirming a result can end its broadcast)."""
+    if can_manage(user, ch):
+        return True
+    m = ch.match
+    return user is not None and m is not None and user.id == m.tournament.organizer_id
+
+
 def match_link(m: Match) -> MatchLink:
     return MatchLink(
         id=m.id,
@@ -60,9 +81,17 @@ def match_link(m: Match) -> MatchLink:
     )
 
 
-def scoreboard_for(ch: Channel) -> Scoreboard:
-    """The overlay. A linked fixture supplies the team names; once its result is confirmed, the
-    official score replaces the one typed in the studio (live goal events are a later sprint)."""
+def shown_match(ch: Channel, user: Optional[User]) -> Optional[Match]:
+    """The linked fixture, unless its tournament is hidden from this user: the stream keeps
+    playing, just without the fixture (the overlay falls back to what the studio typed)."""
+    m = ch.match
+    return m if m is not None and can_view(user, m.tournament) else None
+
+
+def scoreboard_for(ch: Channel, m: Optional[Match] = None) -> Scoreboard:
+    """The overlay. A linked fixture supplies the team names. While its scorer is scoring it live
+    (or the result waits for confirmation), the live score, period and clock replace the ones typed
+    in the studio; once the result is confirmed, the official score does."""
     board = Scoreboard(
         visible=ch.scoreboard_visible,
         home_team=ch.home_team,
@@ -71,12 +100,32 @@ def scoreboard_for(ch: Channel) -> Scoreboard:
         away_score=ch.away_score,
         clock=ch.clock_label,
     )
-    m = ch.match
     if m is not None:
         board.home_team = m.home_team.name if m.home_team else "TBD"
         board.away_team = m.away_team.name if m.away_team else "TBD"
         if m.status == MatchStatus.completed and m.home_score is not None and m.away_score is not None:
             board.home_score, board.away_score, board.official = m.home_score, m.away_score, True
+            board.source = "official"
+        elif m.status in (MatchStatus.live, MatchStatus.finished):
+            board.home_score, board.away_score = m.home_score or 0, m.away_score or 0
+            board.source = "live"
+            board.period = m.period
+            rules = scoring.rules_of(m)
+            if rules is not None and rules.uses_clock:
+                board.clock_seconds = scoring.clock_now(m)
+                board.clock_running = m.clock_started_at is not None
+            board.clock = m.period or ("Full-time" if m.status == MatchStatus.finished else "")
+        if is_cricket(m.tournament.sport) and board.source != "studio":
+            board.home_wickets, board.away_wickets = m.home_wickets, m.away_wickets
+            if board.source == "official":
+                board.note = cricket.result_text(m)
+                board.clock = "Result"
+            else:
+                board.note = cricket.live_text(m)
+                batting = cricket.batting_side(m)
+                if batting is not None:
+                    balls = m.home_balls if batting == "home" else m.away_balls
+                    board.clock = f"{cricket.overs_from_balls(balls or 0)} ov"
     return board
 
 
@@ -85,13 +134,13 @@ def may_link(user: User, m: Match) -> bool:
     return (
         user.role == Role.admin
         or user.id == m.tournament.organizer_id
-        or (user.role == Role.scorer and m.scorer_id == user.id)
+        or (user.role == Role.scorer and m.scorer_id == user.id and m.tournament.hidden_at is None)
     )
 
 
 def resolve_match(db: Session, user: User, match_id: int) -> Match:
     m = db.get(Match, match_id)
-    if m is None:
+    if m is None or not can_view(user, m.tournament):  # a draft's or hidden tournament's match
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Match not found")
     if m.is_bye:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A bye isn't played, so it can't be streamed")
@@ -106,14 +155,16 @@ def to_out(ch: Channel, st: LiveStatus, s: Settings, user: Optional[User] = None
         slug=ch.slug,
         owner=UserBrief.model_validate(ch.owner),
         can_manage=can_manage(user, ch),
+        can_stop=can_stop(user, ch),
+        stopped_at=ch.stopped_at,
         title=ch.title,
         sport=ch.sport,  # type: ignore[arg-type]
         description=ch.description,
         record=ch.record,
         created_at=ch.created_at,
         last_live_at=ch.last_live_at,
-        scoreboard=scoreboard_for(ch),
-        match=match_link(ch.match) if ch.match else None,
+        scoreboard=scoreboard_for(ch, shown_match(ch, user)),
+        match=match_link(m) if (m := shown_match(ch, user)) else None,
         playback=PlaybackUrls(
             whep=f"{s.public_webrtc_url}/{ch.media_path}/whep",
             hls=f"{s.public_hls_url}/{ch.media_path}/index.m3u8",
@@ -327,6 +378,42 @@ def rotate_key(
     ch.updated_at = utcnow()
     db.commit()
     return ingest_for(ch, s, request)
+
+
+@router.post("/{slug}/stop", response_model=ChannelStopped)
+async def stop_channel(
+    ch: Channel = Depends(get_channel),
+    db: Session = Depends(get_db),
+    media: MediaClient = Depends(get_media),
+    s: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
+):
+    """End the broadcast: disconnect the encoder (OBS, phone app or browser) and refuse it until
+    the owner allows streaming again, so it can't simply reconnect."""
+    if not can_stop(user, ch):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the channel's owner or the fixture's organizer can stop it")
+    if ch.stopped_at is None:
+        ch.stopped_at = utcnow()
+        log_channel(db, user, ch, "channel.stopped", f"Stopped the stream {ch.title}")
+        db.commit()
+    kicked = await media.kick_publisher(ch.media_path)
+    return ChannelStopped(channel=to_out(ch, await media.path_status(ch.media_path), s, user), kicked=kicked)
+
+
+@router.post("/{slug}/resume", response_model=ChannelOut)
+async def resume_channel(
+    ch: Channel = Depends(owned_channel),
+    db: Session = Depends(get_db),
+    media: MediaClient = Depends(get_media),
+    s: Settings = Depends(get_settings),
+    user: User = Depends(get_current_user),
+):
+    """Allow encoders to publish again after a stop."""
+    if ch.stopped_at is not None:
+        log_channel(db, user, ch, "channel.resumed", f"Allowed the stream {ch.title} again")
+    ch.stopped_at = None
+    db.commit()
+    return to_out(ch, await media.path_status(ch.media_path), s, user)
 
 
 @router.get("/{slug}/recordings", response_model=List[Recording])

@@ -5,6 +5,7 @@ import type { Channel, Recording, Scoreboard } from '@/lib/api'
 import { whepPlay } from '@/lib/webrtc'
 import { cn } from '@/lib/utils'
 import { LiveBadge, SPORT_IMAGE, ViewerBadge, timeAgo } from '@/app/ui'
+import { formatMatchClock, useMatchClock } from '@/lib/matchClock'
 
 type Delivery = 'webrtc' | 'hls'
 type State = 'connecting' | 'playing' | 'buffering'
@@ -33,24 +34,53 @@ function Digit({ value }: { value: number }) {
   )
 }
 
+/** What the overlay's clock box shows: the running match clock, else the period or typed label. */
+function useClockLabel(sb: Scoreboard): string {
+  const seconds = useMatchClock(sb.clock_seconds, sb.clock_running)
+  if (sb.source === 'live' && seconds !== null && (sb.clock_running || (seconds > 0 && !sb.period))) {
+    return formatMatchClock(seconds)
+  }
+  return sb.clock
+}
+
 export function ScoreOverlay({ sb, className }: { sb: Scoreboard; className?: string }) {
+  const clock = useClockLabel(sb)
   if (!sb.visible || !(sb.home_team || sb.away_team)) return null
+  // Cricket: "142/6"; a side bowled out shows just its runs.
+  const wickets = (w: number | null) =>
+    w == null || w >= 10 ? null : <span className="self-end pb-0.5 text-[10px] sm:text-xs">/{w}</span>
   return (
-    <div className={cn('flex items-stretch font-mono text-sm font-bold md:text-base', className)}>
-      {sb.clock ? <span className="flex items-center bg-primary px-3 text-primary-foreground">{sb.clock}</span> : null}
-      <span className="flex items-center gap-3 bg-foreground px-4 py-2 uppercase text-background">
-        {sb.home_team || 'Home'}
-        <span
-          className="flex text-xl text-primary md:text-2xl"
-          aria-live="polite"
-          aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
-        >
-          <Digit value={sb.home_score} />
-          <span className="px-1">-</span>
-          <Digit value={sb.away_score} />
+    <div className={cn('flex min-w-0 flex-col items-start gap-px', className)}>
+      <div className="flex min-w-0 items-stretch whitespace-nowrap font-mono text-[11px] font-bold sm:text-sm md:text-base">
+        {clock ? (
+          <span className="flex items-center bg-primary px-2 tabular-nums text-primary-foreground sm:px-3" data-testid="overlay-clock">
+            {clock}
+          </span>
+        ) : null}
+        <span className="flex min-w-0 items-center gap-2 bg-foreground px-2.5 py-1.5 uppercase text-background sm:gap-3 sm:px-4 sm:py-2">
+          {sb.home_team || 'Home'}
+          <span
+            className="flex text-base text-primary-ink sm:text-xl md:text-2xl"
+            aria-live="polite"
+            aria-label={`Score ${sb.home_score} to ${sb.away_score}`}
+          >
+            <Digit value={sb.home_score} />
+            {wickets(sb.home_wickets)}
+            <span className="px-1">-</span>
+            <Digit value={sb.away_score} />
+            {wickets(sb.away_wickets)}
+          </span>
+          {sb.away_team || 'Away'}
         </span>
-        {sb.away_team || 'Away'}
-      </span>
+      </div>
+      {sb.note ? (
+        <span
+          className="max-w-full truncate bg-foreground/85 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-background sm:px-4 sm:text-xs"
+          data-testid="overlay-note"
+        >
+          {sb.note}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -227,7 +257,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
       {showVideo && state !== 'playing' ? (
         <div className="absolute inset-0 grid place-items-center bg-foreground/60" aria-live="polite">
           <span className="flex items-center gap-3 font-mono text-xs uppercase tracking-widest">
-            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+            <Loader2 className="size-4 animate-spin text-primary-ink" aria-hidden />
             {state === 'buffering' ? 'Buffering' : vod ? 'Loading replay' : 'Connecting to stream'}
           </span>
         </div>
@@ -238,7 +268,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
         {vod ? (
           <span className="pointer-events-auto flex items-center gap-2 bg-accent px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-accent-foreground">
             Replay · {new Date(vod.start).toLocaleString()}
-            <button type="button" onClick={onExitVod} aria-label="Back to live" className="hover:text-primary">
+            <button type="button" onClick={onExitVod} aria-label="Back to live" className="hover:text-primary-ink">
               <X className="size-4" aria-hidden />
             </button>
           </span>
@@ -317,7 +347,7 @@ export function Player({ channel, vod, onExitVod }: Props) {
 
 function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="p-2 transition-colors hover:text-primary">
+    <button type="button" aria-label={label} onClick={onClick} className="p-2 transition-colors hover:text-primary-ink">
       {children}
     </button>
   )

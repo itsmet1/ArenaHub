@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..database import get_db
-from ..models import Channel, Role, Tournament, TournamentStatus, User
+from ..services.moderation import can_view
+from ..models import Channel, Match, Tournament, User
 from ..realtime import hub
 
 router = APIRouter(tags=["realtime"])
@@ -34,13 +35,13 @@ def may_subscribe(db: Session, topic: str, user: User | None) -> bool:
             return user is not None and str(user.id) == key
         if kind == "channel":
             return db.scalar(select(Channel.id).where(Channel.slug == key)) is not None
-        if kind == "tournament":
-            t = db.get(Tournament, int(key))
-            if t is None:
-                return False
-            if t.status != TournamentStatus.draft:
-                return True
-            return user is not None and (user.role == Role.admin or user.id == t.organizer_id)
+        if kind in ("tournament", "match"):
+            if kind == "match":
+                m = db.get(Match, int(key))
+                t = m.tournament if m is not None else None
+            else:
+                t = db.get(Tournament, int(key))
+            return can_view(user, t)
     except ValueError:
         return False
     finally:

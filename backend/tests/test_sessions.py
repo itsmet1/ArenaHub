@@ -129,3 +129,16 @@ def test_reset_links_expire_and_inboxes_are_not_flooded(client, users, sent):
     token = sent[0]["link"].split("token=", 1)[1]
     r = client.post(f"{API}/auth/reset-password", json={"token": token, "password": "brand-new-pw"})
     assert r.status_code == 400 and "expired" in r.json()["detail"]
+
+
+def test_using_one_reset_link_cancels_the_older_ones(client, users, sent):
+    for _ in range(2):
+        client.post(f"{API}/auth/forgot-password", json={"email": "cap1@t.dev"})
+    first, second = (m["link"].split("token=", 1)[1] for m in sent)
+
+    assert client.post(f"{API}/auth/reset-password", json={"token": second, "password": "owner-new-pw"}).status_code == 204
+    # whoever holds the earlier email can no longer take the account over
+    r = client.post(f"{API}/auth/reset-password", json={"token": first, "password": "attacker-pw"})
+    assert r.status_code == 400
+    assert client.post(f"{API}/auth/login", json={"email": "cap1@t.dev", "password": "owner-new-pw"}).status_code == 200
+    assert client.post(f"{API}/auth/login", json={"email": "cap1@t.dev", "password": "attacker-pw"}).status_code == 401

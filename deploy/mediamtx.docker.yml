@@ -1,0 +1,59 @@
+# ArenaHub media server inside Docker Compose (MediaMTX v1.22, docker-compose.prod.yml).
+# Same as deploy/mediamtx.production.yml, but the services talk over the Compose network:
+#   - the auth hook goes to the api container;
+#   - the control API (:9997) and the HTTP services listen inside the network only. Compose
+#     publishes none of them; the web container serves WebRTC signalling, HLS and replays
+#     under https://<domain>/media/...
+#   - RTMP :1935, SRT :8890/udp and WebRTC media :8189 (UDP and TCP) are published for encoders,
+#     broadcasters and viewers.
+# The public address for WebRTC comes from PUBLIC_IP in .env (MTX_WEBRTCADDITIONALHOSTS).
+
+logLevel: info
+
+authMethod: http
+authHTTPAddress: http://api:8000/api/v1/media/auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+api: true
+apiAddress: :9997                   # the API container reads stream status here; never publish it
+
+playback: true
+playbackAddress: :9996              # /media/playback/
+
+rtsp: false
+moq: false
+
+rtmp: true
+rtmpAddress: :1935
+
+srt: true
+srtAddress: :8890
+
+hls: true
+hlsAddress: :8888                   # /media/hls/
+hlsVariant: fmp4                    # plays everywhere incl. iPhone; WebRTC is the low-latency path
+hlsSegmentDuration: 1s
+
+webrtc: true
+webrtcAddress: :8889                # /media/webrtc/ (WHIP/WHEP signalling)
+webrtcLocalUDPAddress: :8189        # media over UDP
+webrtcLocalTCPAddress: :8189        # and over TCP, for networks that block UDP
+# The container's own address only works inside Docker; PUBLIC_IP is the one that matters.
+webrtcIPsFromInterfaces: true
+webrtcAdditionalHosts: []          # set from PUBLIC_IP (MTX_WEBRTCADDITIONALHOSTS)
+# Viewers behind strict NATs (some mobile networks) need a TURN server; see deploy/README.md.
+webrtcICEServers2: []
+
+pathDefaults:
+  record: false
+  recordPath: /recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+  recordFormat: fmp4
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 7d
+
+paths:
+  "~^live/[a-z0-9-]+$":
+    source: publisher

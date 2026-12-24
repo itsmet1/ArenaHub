@@ -99,9 +99,9 @@ function ReusableTeamForm({ team }: { team?: Team }) {
           tag="Team captain"
           title={
             team ? (
-              <>Edit <span className="text-primary">team</span></>
+              <>Edit <span className="text-primary-ink">team</span></>
             ) : (
-              <>Create <span className="text-primary">team</span></>
+              <>Create <span className="text-primary-ink">team</span></>
             )
           }
         />
@@ -120,7 +120,7 @@ function ReusableTeamForm({ team }: { team?: Team }) {
             <legend className="font-mono text-xs uppercase tracking-widest opacity-70">Players</legend>
             {rows.map((row, i) => (
               <div key={row.key} className="grid gap-2 md:grid-cols-[2rem_1fr_1fr_5rem_10rem_2.5rem]">
-                <span className="flex items-center font-mono text-xs text-primary">{i + 1}</span>
+                <span className="flex items-center font-mono text-xs text-primary-ink">{i + 1}</span>
                 <input
                   className={inputCls}
                   aria-label={`Player ${i + 1} username`}
@@ -313,18 +313,18 @@ function Form({
       <Container>
         <PageHeader
           tag={
-            <Link to={`/tournaments/${t.id}`} className="hover:text-primary">
+            <Link to={`/tournaments/${t.id}`} className="hover:text-primary-ink">
               {t.name}
             </Link>
           }
           title={
             team ? (
               <>
-                Edit <span className="text-primary">team</span>
+                Edit <span className="text-primary-ink">team</span>
               </>
             ) : (
               <>
-                Register your <span className="text-primary">team</span>
+                Register your <span className="text-primary-ink">team</span>
               </>
             )
           }
@@ -386,12 +386,12 @@ function Form({
               <fieldset className="flex flex-col gap-3">
                 <legend className="mb-3 flex w-full items-center justify-between font-mono text-xs uppercase tracking-widest">
                   <span className="opacity-70">Squad · {t.min_squad}–{t.max_squad} players</span>
-                  <span className={okCount ? 'text-accent' : 'text-primary'}>{filled} named</span>
+                  <span className={okCount ? 'text-accent' : 'text-primary-ink'}>{filled} named</span>
                 </legend>
                 <ol className="flex flex-col gap-2">
                   {rows.map((r, i) => (
                     <li key={r.key} className="grid grid-cols-[2rem_1fr_5rem_2.5rem] items-center gap-2 md:grid-cols-[2rem_1fr_12rem_5rem_12rem_2.5rem]">
-                      <span className="font-mono text-xs text-primary">{String(i + 1).padStart(2, '0')}</span>
+                      <span className="font-mono text-xs text-primary-ink">{String(i + 1).padStart(2, '0')}</span>
                       <input className={inputCls} aria-label={`Player ${i + 1} username`} placeholder="Username" maxLength={30} value={r.username} onChange={(e) => update(r.key, { username: e.target.value, name: '' })} onBlur={() => void lookupUsername(r)} />
                       <input className={`${inputCls} col-span-2 col-start-2 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1`} aria-label={`Player ${i + 1} name`} placeholder="Account name" value={r.name} readOnly={Boolean(r.username)} />
                       <input className={`${inputCls} col-start-3 row-start-1 md:col-start-4`} type="number" min={0} max={999} aria-label={`Player ${i + 1} number`} placeholder="#" value={r.jersey} onChange={(e) => update(r.key, { jersey: e.target.value })} />

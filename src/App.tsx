@@ -11,12 +11,14 @@ import { Broadcast } from '@/components/Broadcast'
 import { Signals } from '@/components/Signals'
 import { CaseStudy } from '@/components/CaseStudy'
 import { Footer } from '@/components/Footer'
+import { SkipLink } from '@/app/ui'
 
 export function App() {
   return (
     <>
+      <SkipLink />
       <Nav />
-      <main>
+      <main id="main" tabIndex={-1} className="outline-none">
         <Hero />
         <Ticker />
         <Problem />

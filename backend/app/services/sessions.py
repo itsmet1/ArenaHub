@@ -131,5 +131,11 @@ def consume_password_reset(db: Session, raw: str) -> User:
     user = db.get(User, row.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This account can't be reset.")
-    row.used_at = _now()
+    # Spend every outstanding link for this account, not just this one: after the password
+    # changes, an older reset email must not be able to change it again.
+    db.execute(
+        update(PasswordResetToken)
+        .where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
+        .values(used_at=_now())
+    )
     return user

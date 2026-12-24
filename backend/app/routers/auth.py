@@ -68,8 +68,10 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
 def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     email = data.email.lower()
     client = client_key(request)
-    raise_if_blocked(login_failures_per_account, email, "failed sign-in attempts for this account")
+    # Per-client first: a client that is already blocked is turned away before anything about the
+    # account it named is looked up or remembered.
     raise_if_blocked(login_failures_per_client, client, "failed sign-in attempts from this network")
+    raise_if_blocked(login_failures_per_account, email, "failed sign-in attempts for this account")
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(data.password, user.password_hash):
         login_failures_per_account.hit(email)

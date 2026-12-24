@@ -35,7 +35,7 @@ export function PlayerTeamDetails() {
               <ol className="divide-y-2 divide-foreground">
                 {data.players.map((player) => (
                   <li key={player.id} className="grid gap-2 px-5 py-4 md:grid-cols-[5rem_1fr_1fr_8rem]">
-                    <span className="font-mono text-xs text-primary">
+                    <span className="font-mono text-xs text-primary-ink">
                       {player.jersey_number != null ? `#${player.jersey_number}` : '—'}
                     </span>
                     <span className="font-semibold">{player.name}</span>
@@ -63,7 +63,7 @@ function Dashboard() {
       <Container>
         <PageHeader
           tag="Player"
-          title={<>My <span className="text-primary">player page</span></>}
+          title={<>My <span className="text-primary-ink">player page</span></>}
           meta={data ? (
             <span className="font-mono text-xs uppercase tracking-widest">
               {data.teams.length} teams · {data.matches.length} games
@@ -105,7 +105,7 @@ function Dashboard() {
                           {match.tournament_name} · {match.round_name}
                         </span>
                         <span className="display text-3xl">
-                          {match.home_team?.name ?? 'TBD'} <span className="text-primary">{match.home_score ?? '-'}–{match.away_score ?? '-'}</span> {match.away_team?.name ?? 'TBD'}
+                          {match.home_team?.name ?? 'TBD'} <span className="text-primary-ink">{match.home_score ?? '-'}–{match.away_score ?? '-'}</span> {match.away_team?.name ?? 'TBD'}
                         </span>
                         <span className="flex flex-wrap gap-4 font-mono text-xs uppercase opacity-70">
                           <span className="flex items-center gap-1"><CalendarClock className="size-3.5" />{formatWhen(match.scheduled_at)}</span>

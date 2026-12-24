@@ -94,7 +94,7 @@ export function Bracket() {
                 aria-pressed={mode === m}
                 className={cn(
                   'px-5 py-3 font-mono text-xs font-bold uppercase tracking-widest transition-colors',
-                  mode === m ? 'bg-background text-foreground' : 'hover:text-primary',
+                  mode === m ? 'bg-background text-foreground' : 'hover:text-primary-ink',
                 )}
               >
                 {m === 'football' ? 'Football · Inter-dept cup' : 'Valorant · Campus open'}
@@ -119,7 +119,8 @@ export function Bracket() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Focusable so keyboard users can scroll it sideways on small screens. */}
+        <div className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary" tabIndex={0} role="region" aria-label="Bracket (scrolls sideways)">
           <svg viewBox="0 0 980 510" className="min-w-[760px]" role="img" aria-label="Tournament bracket">
             {[0, 1, 2].map((r) => (
               <text key={r} x={COL_X[r]} y={10} className="fill-background font-mono text-[10px] uppercase tracking-widest" opacity={0.5}>

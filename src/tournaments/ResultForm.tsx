@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Check, Minus, Plus } from 'lucide-react'
 import { matchesApi, type Match } from '@/lib/api'
 import { ErrorBar, Segmented } from '@/app/ui'
+import { CricketResultForm } from './CricketResultForm'
+import { isCricketMatch } from './cricket'
 
 function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
   return (
@@ -11,7 +13,7 @@ function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: n
         aria-label={`Decrease ${label}`}
         disabled={value <= 0}
         onClick={() => onChange(Math.max(0, value - 1))}
-        className="border-2 border-r-0 border-foreground px-2 transition-colors hover:bg-foreground hover:text-background disabled:opacity-30"
+        className="border-2 border-r-0 border-foreground px-1.5 transition-colors sm:px-2 hover:bg-foreground hover:text-background disabled:opacity-30"
       >
         <Minus className="size-4" aria-hidden />
       </button>
@@ -23,13 +25,13 @@ function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: n
         aria-label={label}
         value={value}
         onChange={(e) => onChange(Math.max(0, Math.min(999, Number(e.target.value) || 0)))}
-        className="display w-20 border-2 border-foreground bg-foreground text-center text-5xl text-primary outline-none [appearance:textfield] focus:bg-primary focus:text-primary-foreground [&::-webkit-inner-spin-button]:appearance-none"
+        className="display w-14 border-2 border-foreground bg-foreground text-center text-4xl sm:w-20 sm:text-5xl text-primary-ink outline-none [appearance:textfield] focus:bg-primary focus:text-primary-foreground [&::-webkit-inner-spin-button]:appearance-none"
       />
       <button
         type="button"
         aria-label={`Increase ${label}`}
         onClick={() => onChange(Math.min(999, value + 1))}
-        className="border-2 border-l-0 border-foreground px-2 transition-colors hover:bg-foreground hover:text-background"
+        className="border-2 border-l-0 border-foreground px-1.5 transition-colors sm:px-2 hover:bg-foreground hover:text-background"
       >
         <Plus className="size-4" aria-hidden />
       </button>
@@ -37,8 +39,15 @@ function ScoreInput({ value, onChange, label }: { value: number; onChange: (v: n
   )
 }
 
-/** Enter or correct a final score. A drawn knockout match needs a winner (e.g. on penalties). */
-export function ResultForm({ match, knockout, onSaved }: { match: Match; knockout: boolean; onSaved: () => void }) {
+type FormProps = { match: Match; knockout: boolean; onSaved: () => void }
+
+/** Enter or correct a final score; cricket gets its scorecard form. */
+export function ResultForm(props: FormProps) {
+  return isCricketMatch(props.match) ? <CricketResultForm {...props} /> : <ScoreResultForm {...props} />
+}
+
+/** Two scores. A drawn knockout match needs a winner (e.g. on penalties). */
+function ScoreResultForm({ match, knockout, onSaved }: FormProps) {
   const home = match.home_team!
   const away = match.away_team!
   const [homeScore, setHomeScore] = useState(match.home_score ?? 0)
@@ -76,14 +85,17 @@ export function ResultForm({ match, knockout, onSaved }: { match: Match; knockou
   const corrected = match.status === 'completed'
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <span className="text-right text-lg font-bold uppercase">{home.name}</span>
-        <div className="flex items-center gap-2">
+      {/* Phone: names above their scores. Wider: name, score – score, name in one row. */}
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:grid-cols-[1fr_auto_auto_auto_1fr] sm:gap-3">
+        <span className="col-start-1 row-start-1 min-w-0 break-words text-center text-lg font-bold uppercase sm:text-right">{home.name}</span>
+        <div className="col-start-1 row-start-2 justify-self-center sm:col-start-2 sm:row-start-1">
           <ScoreInput value={homeScore} onChange={setHomeScore} label={`${home.name} score`} />
-          <span className="display text-4xl">–</span>
+        </div>
+        <span className="display col-start-2 row-start-2 text-4xl sm:col-start-3 sm:row-start-1" aria-hidden>–</span>
+        <div className="col-start-3 row-start-2 justify-self-center sm:col-start-4 sm:row-start-1">
           <ScoreInput value={awayScore} onChange={setAwayScore} label={`${away.name} score`} />
         </div>
-        <span className="text-lg font-bold uppercase">{away.name}</span>
+        <span className="col-start-3 row-start-1 min-w-0 break-words text-center text-lg font-bold uppercase sm:col-start-5 sm:text-left">{away.name}</span>
       </div>
       {needsWinner ? (
         <div className="flex flex-col gap-2">

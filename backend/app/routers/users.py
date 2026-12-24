@@ -6,6 +6,7 @@ from ..database import get_db
 from ..models import Role, User
 from ..schemas import RoleUpdate, UserBrief, UserOut
 from ..security import require_roles
+from ..services.audit import audit
 from ..services.notifications import notify
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -58,6 +59,9 @@ def change_role(
         raise HTTPException(404, "User not found")
     if user.id == admin.id and data.role != Role.admin:
         raise HTTPException(400, "You can't remove your own admin role")
+    if user.role != data.role:
+        audit(db, admin, "user.role_changed", f"{user.name} (@{user.username}): {user.role.value} → {data.role.value}",
+              entity="user", entity_id=user.id, before={"role": user.role}, after={"role": data.role})
     user.role = data.role
     notify(db, user.id, "role_changed", f"Your role is now {data.role.value}.")
     db.commit()
@@ -76,6 +80,10 @@ def set_active(
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(400, "You can't disable yourself")
+    if user.is_active != active:
+        audit(db, admin, "user.enabled" if active else "user.disabled",
+              f"{'Enabled' if active else 'Disabled'} {user.name} (@{user.username})",
+              entity="user", entity_id=user.id, before={"is_active": user.is_active}, after={"is_active": active})
     user.is_active = active
     db.commit()
     return user

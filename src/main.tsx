@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, lazy, useEffect, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Cursor } from '@/components/Cursor'
 import { AuthProvider } from '@/lib/auth'
 import './index.css'
@@ -20,14 +20,19 @@ const Register = page(() => import('@/app/pages/Register'), (m) => m.Register)
 const ForgotPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ForgotPassword)
 const ResetPassword = page(() => import('@/app/pages/PasswordReset'), (m) => m.ResetPassword)
 const AdminUsers = page(() => import('@/app/pages/AdminUsers'), (m) => m.AdminUsers)
+const AdminTournaments = page(() => import('@/app/admin/AdminTournaments'), (m) => m.AdminTournaments)
+const AdminAudit = page(() => import('@/app/admin/AdminAudit'), (m) => m.AdminAudit)
 const Notifications = page(() => import('@/app/pages/Notifications'), (m) => m.Notifications)
 const TournamentList = page(() => import('@/tournaments/pages/TournamentList'), (m) => m.TournamentList)
 const TournamentDetail = page(() => import('@/tournaments/pages/TournamentDetail'), (m) => m.TournamentDetail)
 const TournamentForm = page(() => import('@/tournaments/pages/TournamentForm'), (m) => m.TournamentForm)
 const TeamForm = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.TeamForm)
 const CreateTeam = page(() => import('@/tournaments/pages/TeamForm'), (m) => m.CreateTeam)
+const Following = page(() => import('@/tournaments/pages/Following'), (m) => m.Following)
 const MyTeams = page(() => import('@/tournaments/pages/MyTeams'), (m) => m.MyTeams)
 const ScorerMatches = page(() => import('@/tournaments/pages/ScorerMatches'), (m) => m.ScorerMatches)
+const ScoreMatch = page(() => import('@/tournaments/pages/ScoreMatch'), (m) => m.ScoreMatch)
+const MatchPage = page(() => import('@/tournaments/pages/MatchPage'), (m) => m.MatchPage)
 const MyPlayer = page(() => import('@/app/pages/MyPlayer'), (m) => m.MyPlayer)
 const PlayerTeamDetails = page(() => import('@/app/pages/MyPlayer'), (m) => m.PlayerTeamDetails)
 
@@ -87,10 +92,16 @@ createRoot(document.getElementById('root')!).render(
             <Route path="teams/new" element={<CreateTeam />} />
             <Route path="teams/:teamId/edit" element={<TeamForm />} />
             <Route path="my-teams" element={<MyTeams />} />
+            <Route path="following" element={<Following />} />
             <Route path="scorer" element={<ScorerMatches />} />
+            <Route path="scorer/matches/:id" element={<ScoreMatch />} />
+            <Route path="matches/:id" element={<MatchPage />} />
             <Route path="my-player" element={<MyPlayer />} />
             <Route path="player-teams/:teamId" element={<PlayerTeamDetails />} />
+            <Route path="admin" element={<Navigate to="/admin/users" replace />} />
             <Route path="admin/users" element={<AdminUsers />} />
+            <Route path="admin/tournaments" element={<AdminTournaments />} />
+            <Route path="admin/audit" element={<AdminAudit />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="*" element={<App />} />
           </Route>

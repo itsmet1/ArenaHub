@@ -6,6 +6,8 @@ from ..database import get_db
 from ..models import Notification, Player, Role, Team, TeamStatus, TournamentStatus, User
 from ..schemas import TeamIn, TeamOut, TeamReview
 from ..security import get_current_user, get_optional_user, require_roles
+from ..services.audit import audit
+from ..services.moderation import can_view
 from ..services.notifications import notify
 from ..services.team_members import build_players
 from .common import is_owner, require_owner
@@ -165,8 +167,9 @@ def get_team(
     user: User | None = Depends(get_optional_user),
 ):
     team = get_team_or_404(db, team_id)
+    # Captains and members always see their own team; others only if its tournament is visible.
     can_see = (
-        team.status == TeamStatus.approved
+        (team.status == TeamStatus.approved and (team.tournament is None or can_view(user, team.tournament)))
         or is_owner(user, team.tournament)
         or (user and user.id == team.captain_id)
         or (
@@ -253,13 +256,19 @@ def review_team(
         if approved >= t.max_teams:
             raise HTTPException(400, "The tournament already has the maximum number of teams")
 
+    audit(db, user, "team.reviewed",
+          f"{team.name} in {t.name}: {team.status.value.replace('_', ' ')} → {data.decision.replace('_', ' ')}",
+          entity="team", entity_id=team.id, tournament=t,
+          before={"status": team.status, "note": team.review_note},
+          after={"status": data.decision, "note": data.note})
     team.status = TeamStatus(data.decision)
     team.review_note = data.note
     type_, template = REVIEW_MESSAGES[data.decision]
     message = template.format(team=team.name, tournament=t.name)
     if data.note:
         message += f" Note: {data.note}"
-    notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
+    if t.hidden_at is None:  # a hidden tournament sends nobody its news
+        notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
     db.commit()
     return team
 

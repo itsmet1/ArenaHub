@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, MapPin } from 'lucide-react'
-import { sportLabel, type Tournament } from '@/lib/api'
+import { FORMAT_LABEL, sportLabel, type Tournament } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { StatusBadge, formatDate } from '@/app/kit'
 import { SPORT_IMAGE } from '@/app/ui'
+import { followersLabel } from './FollowButton'
 
 export function sportImage(t: Pick<Tournament, 'sport' | 'category'>) {
   if (t.category === 'esports') return SPORT_IMAGE.esports
@@ -31,7 +32,7 @@ export function TournamentCard({ t }: { t: Tournament }) {
           <StatusBadge status={t.status} className={t.status === 'registration_closed' || t.status === 'draft' ? 'bg-background text-foreground' : ''} />
         </div>
         <span className="absolute bottom-3 left-3 bg-foreground px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-background">
-          {t.format === 'knockout' ? 'Knockout' : 'League'}
+          {FORMAT_LABEL[t.format]}
         </span>
       </div>
       <div className="flex flex-1 flex-col gap-3 p-4">
@@ -54,6 +55,7 @@ export function TournamentCard({ t }: { t: Tournament }) {
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
             <span>
               {t.approved_teams}/{t.max_teams} teams
+              {t.followers ? <span className="opacity-70"> · {followersLabel(t.followers)}</span> : null}
             </span>
             <ArrowUpRight
               className="size-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"

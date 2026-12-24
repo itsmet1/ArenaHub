@@ -18,14 +18,14 @@ flowchart LR
     end
 
     subgraph Server["ArenaHub server"]
-        RP["Web server / reverse proxy<br/>Vite (dev) · nginx (production)<br/>one HTTPS origin"]
+        RP["Web server / reverse proxy<br/>Vite (dev) · Caddy (production)<br/>one HTTPS origin"]
         subgraph API["FastAPI application (backend/app)"]
-            R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws"]
-            S["Services<br/>fixtures · standings · sessions · mailer<br/>notifications · rate limits · media client"]
+            R["Routers<br/>auth · tournaments · teams · matches<br/>users · notifications · channels · ws · admin"]
+            S["Services<br/>fixtures · standings · scoring · sport rules · stats<br/>sessions · mailer · notifications · rate limits · media client<br/>audit log · moderation"]
             RT["Realtime hub<br/>WebSocket topics"]
             M["ORM models<br/>SQLAlchemy"]
         end
-        DB[("PostgreSQL<br/>9 tables")]
+        DB[("PostgreSQL<br/>12 tables")]
         MTX["MediaMTX media server<br/>RTMP · SRT · WebRTC · HLS · recordings"]
         REC[("Recordings<br/>fMP4 files")]
     end
@@ -44,7 +44,7 @@ flowchart LR
     M -. "commit hooks" .-> RT
     ENC -- "RTMP :1935 · SRT :8890<br/>WHIP (WebRTC)" --> MTX
     MTX -- "auth hook: may this key publish?" --> R
-    S -- "status, recording settings<br/>(control API, localhost)" --> MTX
+    S -- "status, recording settings, kick publisher<br/>(control API, localhost)" --> MTX
     MTX --> REC
     S -- "password reset emails<br/>(services/mailer.py)" --> SMTP
 ```
@@ -89,6 +89,38 @@ sequenceDiagram
     API-->>UI: 200 updated match
 ```
 
+## Request flow: a live goal (Sprint 4)
+
+The scorer's phone sends each event once (`client_id`) and only if it saw the latest version of the
+match (`If-Match`). Offline, events wait in a queue in the phone's storage and are sent when it reconnects.
+
+```mermaid
+sequenceDiagram
+    actor Scorer as Scorer's phone (/scorer/matches/{id})
+    participant API as FastAPI router (matches)
+    participant SV as Services (scoring, sport rules)
+    participant DB as PostgreSQL
+    participant HUB as Realtime hub
+    actor Viewer as Viewer (match page / stream overlay)
+
+    Scorer->>API: POST /api/v1/matches/{id}/events<br/>If-Match: 12 · {kind: goal, team, player, client_id}
+    API->>SV: add_event(match, event)
+    SV->>DB: SELECT match FOR UPDATE
+    SV->>SV: version 12 current? sport allows "goal"?
+    SV->>DB: insert match_events (seq + 1), recompute score, version = 13
+    API->>DB: COMMIT
+    DB-->>HUB: after-commit hook: match:{id}, tournament:{id}, channel:{slug} changed
+    API-->>Scorer: 201 match (ETag 13)
+    HUB-->>Viewer: {"topic": "match:42", "type": "changed"}
+    Viewer->>API: GET /api/v1/matches/{id}
+    API-->>Viewer: score, clock, timeline
+    Note over Scorer,Viewer: measured ~400 ms phone to phone on a laptop (e2e "sprint demo")
+```
+
+Ending a match sets it to `finished` and notifies the captains and the organizer. The organizer then
+confirms it on the match page: only then does the winner advance, the table change and the result
+notifications go out, and the organizer may stop the linked streams in the same step.
+
 ## Request flow: going live
 
 ```mermaid
@@ -101,8 +133,8 @@ sequenceDiagram
 
     Caster->>MTX: publish rtmp://host/live/{slug}?key=…
     MTX->>API: POST /api/v1/media/auth (action=publish, path, key)
-    API->>DB: find channel by slug, compare stream key
-    API-->>MTX: 200 allowed (or 401 refused)
+    API->>DB: find channel by slug, compare stream key, check not stopped
+    API-->>MTX: 2xx allowed (or 401 refused)
     MTX-->>Caster: stream accepted, recording starts
     Viewer->>MTX: WebRTC (WHEP) or HLS via /media/*
     MTX->>API: POST /api/v1/media/auth (action=read)
@@ -114,19 +146,22 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    U["Users (browser / phone)"] -- "HTTPS 443" --> N["nginx<br/>TLS, static files (dist/),<br/>/api → :8000, /media → MediaMTX"]
-    E["Encoders"] -- "RTMP 1935 · SRT 8890" --> MX
-    U -- "WebRTC media UDP 8189" --> MX
-    N --> A["uvicorn + FastAPI :8000"]
-    N --> MX["MediaMTX<br/>:8889 WebRTC · :8888 HLS · :9996 replays<br/>(localhost only)"]
-    A --> P[("PostgreSQL :5432")]
+    U["Users (browser / phone)"] -- "HTTPS 443" --> W["web: Caddy<br/>automatic HTTPS, the built app,<br/>/api → api, /media → mediamtx"]
+    E["Encoders (OBS, phones)"] -- "RTMP 1935 · SRT 8890" --> MX
+    U -- "WebRTC media 8189" --> MX
+    W --> A["api: uvicorn + FastAPI<br/>(one process; migrates on start)"]
+    W --> MX["mediamtx<br/>WebRTC · HLS · replays<br/>(HTTP only inside Docker)"]
+    A --> P[("db: PostgreSQL 17")]
     MX -- "auth hook" --> A
-    MX --> T["TURN server (coturn)<br/>for strict NATs"]
+    MX -. "optional" .-> T["TURN server (coturn)<br/>for strict NATs"]
 ```
 
-Example configurations: [`deploy/nginx.conf.example`](../../deploy/nginx.conf.example),
-[`deploy/mediamtx.production.yml`](../../deploy/mediamtx.production.yml). In development the Vite dev
-server plays nginx's role (`vite.config.ts`).
+One server runs four containers with Docker Compose ([`docker-compose.prod.yml`](../../docker-compose.prod.yml)).
+Only Caddy and the media ports are reachable from outside. Steps, ports and upkeep are in
+[`deploy/README.md`](../../deploy/README.md); every push builds the stack in CI and checks it from the outside
+([`deploy/smoke_test.py`](../../deploy/smoke_test.py)). Without containers, [`deploy/nginx.conf.example`](../../deploy/nginx.conf.example)
+and [`deploy/mediamtx.production.yml`](../../deploy/mediamtx.production.yml) do the same with nginx. In development the Vite dev
+server plays Caddy's role (`vite.config.ts`).
 
 ## Security design
 

@@ -45,7 +45,7 @@ export function TournamentList() {
             tag="Browse"
             title={
               <>
-                Tourna<span className="text-primary">ments</span>
+                Tourna<span className="text-primary-ink">ments</span>
               </>
             }
             actions={

@@ -1,6 +1,6 @@
 {
   "name": "arenahub",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.3.4",
@@ -12,7 +12,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "demo": "node scripts/demo.mjs",
+    "demo:check": "node scripts/demo-check.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -26,6 +28,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.49.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/qrcode": "1.5.6",

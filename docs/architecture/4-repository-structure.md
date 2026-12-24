@@ -13,14 +13,22 @@ ArenaHub/
 │   │   ├── api.ts              typed REST client, sessions, token renewal
 │   │   ├── auth.tsx            signed-in user (React context)
 │   │   ├── realtime.ts         WebSocket client + useLiveTopics hook
+│   │   ├── matchClock.ts       running match clock shown from the server's time
 │   │   └── webrtc.ts           WHIP publish / WHEP play
 │   ├── app/                    app shell and account features
 │   │   ├── ui.tsx, kit.tsx     shared UI components (nav, buttons, fields, data loading)
 │   │   ├── Gate.tsx            "sign in" / "not allowed" pages
+│   │   ├── admin/              AdminTabs, AdminTournaments (moderation), AdminAudit, AuditList, HideControl
 │   │   └── pages/              Login, Register, PasswordReset, Notifications, MyPlayer, AdminUsers
 │   ├── tournaments/            FEATURE: tournaments, teams, fixtures, results
-│   │   ├── BracketView, FixtureList, StandingsView, ResultForm, OrganizerPanel, …
-│   │   └── pages/              TournamentList, TournamentDetail, TournamentForm, TeamForm, MyTeams, ScorerMatches
+│   │   ├── BracketView, FixtureList, StandingsView, StatsView, ResultForm, CricketResultForm, OrganizerPanel,
+│   │   │   FollowButton, …
+│   │   ├── cricket.ts          overs and innings text for cricket
+│   │   ├── groups.ts           knockout slot names ("Group A winner"), group round labels
+│   │   ├── live/               live scoring: Timeline, ConfirmResult, CricketPad + cricketLive.ts, score helpers,
+│   │   │                       offline event queue
+│   │   └── pages/              TournamentList, TournamentDetail, TournamentForm, TeamForm, MyTeams, ScorerMatches,
+│   │                           ScoreMatch (scorer console), MatchPage (public match page), Following
 │   └── streaming/              FEATURE: live video
 │       ├── Player.tsx, useBroadcast.ts
 │       └── pages/              LiveHub, Watch, Studio, NewChannel
@@ -36,25 +44,49 @@ ArenaHub/
 │   │   ├── realtime.py         WebSocket hub + database commit hooks
 │   │   ├── routers/            HTTP LAYER: one module per resource
 │   │   │   ├── auth.py, users.py, tournaments.py, teams.py, matches.py,
-│   │   │   ├── notifications.py, channels.py, media_auth.py, ws.py
+│   │   │   ├── notifications.py, channels.py, media_auth.py, ws.py,
+│   │   │   ├── admin.py        moderation (hide / unhide) and the audit log
 │   │   │   └── common.py       shared ownership helpers
 │   │   ├── services/           BUSINESS LOGIC: no HTTP routing
 │   │   │   ├── fixtures.py     knockout + round-robin generation, results, bracket advance
-│   │   │   ├── standings.py    league table and statistics
+│   │   │   ├── standings.py    league table (net run rate for cricket)
+│   │   │   ├── cricket.py      cricket results, ball checks, live and result text
+│   │   │   ├── nrr.py          net run rate in balls
+│   │   │   ├── groups.py       groups format: snake draw, knockout slots, filling them from the tables
+│   │   │   ├── scoring.py      live scoring: start, events, undo, clock, finish; locking + versions
+│   │   │   ├── sports.py       per-sport rules: allowed events, periods, how they score
+│   │   │   ├── stats.py        top scorers and cards from match events
 │   │   │   ├── sessions.py     refresh tokens, password resets
-│   │   │   ├── notifications.py, team_members.py, match_times.py, usernames.py
-│   │   │   ├── rate_limit.py, mailer.py
+│   │   │   ├── audit.py, audit_query.py   writing and reading the audit log
+│   │   │   ├── moderation.py   who may see a tournament (drafts and hidden ones)
+│   │   │   ├── notifications.py  who is told: captains, followers (once each); the champion notice
+│   │   │   ├── team_members.py, match_times.py, usernames.py
+│   │   │   ├── rate_limit.py   sliding-window limiters (sign-in, sign-up, reset, writes)
+│   │   │   ├── mailer.py
 │   │   │   └── media.py        MediaMTX control-API client
+│   │   ├── middleware.py       security headers, body-size cap, write limits (429), requests-in-flight cap
 │   │   ├── seed.py, demo_users.py   demo data
+│   │   ├── make_admin.py       the first admin on a new site (python -m app.make_admin <email>)
+│   │   ├── export_openapi.py   writes docs/api/openapi.json
 │   │   └── migrations.py       startup schema check
-│   ├── alembic/versions/       database migrations 0001 … 0005
+│   ├── alembic/versions/       database migrations 0001 … 0011
+│   ├── Dockerfile, docker-entrypoint.sh   API image (migrates, then starts uvicorn)
 │   └── tests/                  pytest, one file per feature area
 │
 ├── media/mediamtx.yml          media server configuration (development)
-├── deploy/                     production examples: nginx (HTTPS), MediaMTX (TURN)
+├── deploy/                     production: README (how to deploy), Caddyfile, MediaMTX for Docker,
+│                               settings example, smoke_test.py; nginx and MediaMTX examples without Docker
+├── Dockerfile                  web image: builds the app, serves it with Caddy (HTTPS)
+├── docker-compose.prod.yml     the production stack: db, api, mediamtx, web
 ├── e2e/                        Playwright browser tests (all roles, end to end)
-├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests
-└── docs/                       plan, design notes, this architecture folder
+│   ├── app.spec.ts             every role end to end, the case study run
+│   └── a11y.spec.ts            accessibility (axe) and phone-width checks of 29 pages, keyboard-only run
+├── loadtest/                   live_match.py: many viewers on one live match (see its README)
+├── scripts/                    demo.mjs (pnpm demo: everything on a laptop for phones), demo-check.mjs
+├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests, production containers
+├── CHANGELOG.md                what each version added
+└── docs/                       plan, design notes, this architecture folder,
+                                USER_GUIDE.md (per role), api/ (overview + openapi.json), REPORT_OUTLINE.md, DEMO.md
 ```
 
 ## Backend layers
@@ -90,7 +122,7 @@ routers; models import nothing from the layers above. The code follows this rule
 | Schemas | validate input, shape output | `ResultIn`: scores ≥ 0; `MatchUpdate`: kick-off must have a UTC offset |
 | Services | rules that don't depend on HTTP | `record_result`: winner, bracket advance, tournament completion |
 | Models | tables and relationships | `Match.next_match_id` |
-| Migrations | versioned schema changes | `0005_channel_match` |
+| Migrations | versioned schema changes | `0006_live_scoring` |
 
 ## Frontend modules
 
@@ -121,12 +153,12 @@ flowchart LR
 | Replaceable parts | SQLite ↔ PostgreSQL through the ORM; Vite ↔ nginx in front; media server behind a small client |
 | Safe schema evolution | every change is a reviewed Alembic migration; CI checks models and migrations match |
 
-## Adding a feature (example: match events, Sprint 4)
+## Adding a feature (how match events were added in Sprint 4)
 
-1. `models.py`: add the table; generate a migration in `alembic/versions/`.
-2. `schemas.py`: input/output shapes.
-3. `services/`: the rules (e.g. a goal updates the score).
-4. `routers/`: endpoints with permission checks; register the router in `main.py`.
-5. `realtime.py`: publish a topic on commit, if pages should update live.
-6. Frontend: `lib/api.ts` call → feature page/components → route in `main.tsx`.
-7. Tests: `backend/tests/test_<feature>.py` and a step in `e2e/app.spec.ts`.
+1. `models.py`: the `MatchEvent` table; migration `alembic/versions/0006_live_scoring.py`.
+2. `schemas.py`: `EventIn`, `EventOut`, `MatchLive`.
+3. `services/`: `sports.py` (what each sport allows) and `scoring.py` (a goal updates the score).
+4. `routers/matches.py`: `/matches/{id}/start`, `/events`, `/undo`, `/clock`, `/finish`, `/confirm`, with permission checks.
+5. `realtime.py`: a match change signals `match:<id>`, its tournament and linked channels.
+6. Frontend: `lib/api.ts` (`matchesApi`) → `tournaments/live/` + `ScoreMatch`, `MatchPage` → routes in `main.tsx`.
+7. Tests: `backend/tests/test_live_scoring.py`, `test_live_realtime.py`, and browser tests in `e2e/app.spec.ts`.

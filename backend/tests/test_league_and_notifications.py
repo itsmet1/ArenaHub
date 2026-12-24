@@ -87,17 +87,19 @@ def test_notifications_flow(client, users):
     assert notes(client, users["cap1"])[0]["type"] == "time_changed"
     assert notes(client, users["scorer"])[0]["type"] == "scorer_assigned"
 
-    # Result available
+    # Result available; it was the league's only match, so a champion too
     play(client, users["scorer"], match["id"], 2, 1)
-    assert notes(client, users["cap1"])[0]["type"] == "result_available"
-    assert "2–1" in notes(client, users["cap1"])[0]["message"]
+    champion, result = notes(client, users["cap1"])[:2]
+    assert result["type"] == "result_available" and "2–1" in result["message"]
+    assert champion["type"] == "champion" and champion["message"] == "Alpha are the champions of Spring Cup!"
+    assert notes(client, users["cap2"])[0]["type"] == "champion"
 
     # Unread count & mark read
     count = client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"]
-    assert count == 4
+    assert count == 5
     first = notes(client, users["cap1"])[0]
     client.post(f"/api/v1/notifications/{first['id']}/read", headers=users["cap1"])
-    assert client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"] == 3
+    assert client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"] == 4
     # Can't mark someone else's
     assert client.post(f"/api/v1/notifications/{first['id']}/read", headers=users["cap2"]).status_code == 404
     client.post("/api/v1/notifications/read-all", headers=users["cap1"])

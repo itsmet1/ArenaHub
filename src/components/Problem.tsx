@@ -22,7 +22,7 @@ function Chip({ tool, progress }: { tool: (typeof tools)[number]; progress: Moti
       className="z-10 absolute flex items-center gap-3 border-2 border-background bg-foreground px-4 py-3 text-background"
       style={{ x, y, rotate, opacity, scale }}
     >
-      <Icon className="size-5 text-primary" aria-hidden />
+      <Icon className="size-5 text-primary-ink" aria-hidden />
       <div className="flex flex-col">
         <span className="font-bold uppercase">{tool.label}</span>
         <span className="font-mono text-xs opacity-60">{tool.note}</span>
@@ -48,7 +48,7 @@ export function Problem() {
           style={{ opacity: headOpacity }}
           className="z-30 pointer-events-none absolute left-4 top-20 flex w-[calc(100%-2rem)] max-w-md flex-col gap-3 rounded-sm bg-foreground/95 px-3 py-3 md:left-8 md:w-auto md:bg-transparent md:px-0 md:py-0"
         >
-          <span className="font-mono text-xs uppercase tracking-widest text-primary">[ The problem ]</span>
+          <span className="font-mono text-xs uppercase tracking-widest text-primary-ink">[ The problem ]</span>
           <h2 id="problem-title" className="display text-5xl md:text-7xl">
             Five tools.
             <br />

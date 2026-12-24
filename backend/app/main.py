@@ -12,12 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
+from . import __version__
 from .config import get_settings
 from .database import SessionLocal, engine
+from .middleware import ConcurrencyLimitMiddleware, RequestGuardMiddleware, SecurityHeadersMiddleware
 from .migrations import migration_heads
 from .models import Channel
 from .realtime import hub
-from .routers import auth, channels, matches, media_auth, notifications, teams, tournaments, users, ws
+from .routers import admin, auth, channels, matches, media_auth, notifications, teams, tournaments, users, ws
 from .services.media import get_media
 
 log = logging.getLogger("arenahub")
@@ -126,9 +128,12 @@ def create_app() -> FastAPI:
         title="ArenaHub API",
         description="One platform for sports & esports tournaments: teams, fixtures, brackets, "
         "results and live video.",
-        version="0.2.0",
+        version=__version__,
         lifespan=lifespan,
     )
+    # Outermost last: headers wrap everything (even 429s and errors), CORS lets browsers read a 429.
+    app.add_middleware(ConcurrencyLimitMiddleware)  # innermost: only requests that passed the guards wait
+    app.add_middleware(RequestGuardMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=s.cors_origins,
@@ -136,13 +141,14 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws):
+    app.add_middleware(SecurityHeadersMiddleware)
+    for r in (auth, users, tournaments, teams, matches, notifications, channels, media_auth, ws, admin):
         app.include_router(r.router, prefix=API_PREFIX)
 
     @app.get(f"{API_PREFIX}/health", tags=["health"])
     async def health():
         media_ok = (await get_media().all_statuses()) is not None
-        return {"status": "ok", "media_server": "ok" if media_ok else "unreachable"}
+        return {"status": "ok", "version": __version__, "media_server": "ok" if media_ok else "unreachable"}
 
     return app
 

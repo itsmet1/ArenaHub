@@ -48,7 +48,7 @@ export function Stack() {
         />
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <div className="overflow-x-auto border-2 border-foreground bg-foreground p-4 lg:col-span-7">
+          <div className="relative overflow-x-auto border-2 border-foreground bg-foreground p-4 lg:col-span-7">
             <svg viewBox="0 0 840 480" className="min-w-[620px]" role="img" aria-label="Architecture diagram showing data flow between services">
               {links.map((l) => {
                 const on = hover === null || hover === l.from || hover === l.to

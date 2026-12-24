@@ -1,0 +1,15 @@
+# The web image only needs the frontend sources (see Dockerfile).
+.git
+node_modules
+dist
+backend
+media
+e2e
+loadtest
+docs
+test-results
+playwright-report
+.env
+.env.*
+*.db
+*.log

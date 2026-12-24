@@ -36,9 +36,11 @@ import {
   ViewerBadge,
   formatDuration,
   inputCls,
+  timeAgo,
   useNow,
   usePoll,
 } from '@/app/ui'
+import { ConfirmButton } from '@/app/kit'
 
 type Mode = 'browser' | 'encoder'
 
@@ -186,6 +188,17 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
           <ErrorBar>Media server unreachable. Start MediaMTX (see backend/README.md) to go live.</ErrorBar>
         ) : null}
 
+        {channel ? (
+          <StopControl
+            channel={channel}
+            onStop={async () => {
+              if (browserLive || bc.phase === 'connecting') bc.endLive()
+              setData((await api.stopChannel(slug)).channel)
+            }}
+            onResume={async () => setData(await api.resumeChannel(slug))}
+          />
+        ) : null}
+
         <div className="grid gap-6 lg:grid-cols-12">
           {/* ---------------------------------------------------- left: source */}
           <div className="flex flex-col gap-4 lg:col-span-8">
@@ -201,7 +214,7 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
             />
 
             {mode === 'browser' ? (
-              <BrowserPanel bc={bc} channel={channel} ready />
+              <BrowserPanel bc={bc} channel={channel} ready={!channel?.stopped_at} />
             ) : (
               <EncoderPanel channel={channel} ingest={ingest} slug={slug} onRotated={onIngest} />
             )}
@@ -225,6 +238,54 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
         </div>
       </div>
     </Page>
+  )
+}
+
+/* ======================================================================= stop */
+
+/** End a broadcast from any source (this browser, OBS, a phone app) so it can't simply reconnect. */
+function StopControl({ channel, onStop, onResume }: { channel: Channel; onStop: () => Promise<void>; onResume: () => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null)
+  const act = (fn: () => Promise<void>) => async () => {
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  if (channel.stopped_at) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-foreground/5 p-4" role="status">
+        <p className="text-sm">
+          <strong>Stream stopped</strong> {timeAgo(channel.stopped_at)}. Encoders can't connect until you allow it again; the
+          stream key stays the same.
+        </p>
+        {channel.can_manage ? (
+          <Btn variant="solid" onClick={act(onResume)}>
+            <Radio className="size-4" aria-hidden /> Allow streaming again
+          </Btn>
+        ) : null}
+        {error ? <ErrorBar>{error}</ErrorBar> : null}
+      </div>
+    )
+  }
+  if (!channel.status.live || !channel.can_stop) return null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-primary p-4">
+      <p className="text-sm">
+        On air. <strong>Stop stream</strong> disconnects whatever is broadcasting (OBS, a phone app or this browser) and keeps it
+        from reconnecting.
+      </p>
+      <ConfirmButton
+        label="Stop stream"
+        icon={<Square className="size-4 fill-current" aria-hidden />}
+        question="Stop the broadcast for every viewer?"
+        confirmLabel="Yes, stop it"
+        onConfirm={act(onStop)}
+      />
+      {error ? <ErrorBar>{error}</ErrorBar> : null}
+    </div>
   )
 }
 
@@ -306,7 +367,7 @@ function BrowserPanel({
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap gap-x-6 gap-y-1 bg-foreground/85 px-4 py-2 font-mono text-[10px] uppercase tracking-widest">
                 <span>{bc.stats.width}×{bc.stats.height}</span>
                 <span>{bc.stats.fps} fps</span>
-                <span className={cn(bc.stats.kbps < 300 && 'text-primary')}>{bc.stats.kbps.toLocaleString()} kbps</span>
+                <span className={cn(bc.stats.kbps < 300 && 'text-primary-ink')}>{bc.stats.kbps.toLocaleString()} kbps</span>
                 <span className="opacity-60">WebRTC · WHIP</span>
               </div>
             ) : null}
@@ -430,7 +491,7 @@ function EncoderPanel({
             <CopyField label="Full URL · phone apps (Larix, etc.)" value={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} secret />
             <PhoneQr url={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} name={channel?.title ?? slug} />
             {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
-              <p className="text-xs text-primary">
+              <p className="text-xs text-primary-ink">
                 This address only works on this computer. To stream from a phone, open this page using the
                 computer's network address (e.g. http://192.168.x.x:3000) and this address will follow it.
               </p>
@@ -567,7 +628,7 @@ function Block({ n, title, note, children }: { n: string; title: string; note: s
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline gap-3">
-        <span className="font-mono text-xs text-primary">{n}</span>
+        <span className="font-mono text-xs text-primary-ink">{n}</span>
         <h3 className="display text-4xl">{title}</h3>
       </div>
       <p className="text-sm opacity-70">{note}</p>
@@ -633,7 +694,7 @@ function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: Chan
       {linked ? (
         <Link
           to={`/tournaments/${linked.tournament_id}?tab=fixtures`}
-          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary hover:opacity-100"
+          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary-ink hover:opacity-100"
         >
           <ExternalLink className="size-3" aria-hidden /> Open {linked.tournament_name} fixtures
         </Link>
@@ -648,6 +709,8 @@ function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: Chan
 function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
   const sb = channel.scoreboard
   const linked = Boolean(channel.match)
+  // The linked match's scorer (or its confirmed result) drives the score; the studio can't override it.
+  const driven = sb.source !== 'studio'
   const [home, setHome] = useState(sb.home_team)
   const [away, setAway] = useState(sb.away_team)
   const [clock, setClock] = useState(sb.clock)
@@ -675,13 +738,18 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
     <section className="flex flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
         <span>Scoreboard overlay</span>
-        <span className="text-primary">Updates viewers instantly</span>
+        <span className="text-primary-ink">Updates viewers instantly</span>
       </div>
 
       <MatchPicker channel={channel} onPatch={onPatch} />
       {sb.official ? (
         <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
           Showing the <strong>official result</strong> confirmed for this fixture.
+        </p>
+      ) : sb.source === 'live' ? (
+        <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
+          Showing the <strong>live score</strong> from this fixture's scorer. The score, period and clock follow
+          their console.
         </p>
       ) : null}
 
@@ -702,13 +770,13 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
               })}
             />
             <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || sb.official} onClick={() => onPatch({ [key]: score - 1 })}>
+              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || driven} onClick={() => onPatch({ [key]: score - 1 })}>
                 <Minus className="size-4" aria-hidden />
               </Btn>
-              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
+              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary-ink" aria-live="polite">
                 {score}
               </span>
-              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={sb.official} onClick={() => onPatch({ [key]: score + 1 })}>
+              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={driven} onClick={() => onPatch({ [key]: score + 1 })}>
                 <Plus className="size-4" aria-hidden />
               </Btn>
             </div>
@@ -716,26 +784,30 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
         )
       })}
 
-      <Field label="Clock / period">
-        <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        {CLOCK_PRESETS[channel.sport].map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => onPatch({ clock_label: p })}
-            className={cn(
-              'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
-              sb.clock === p && 'bg-primary',
-            )}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
+      {driven ? null : (
+        <>
+          <Field label="Clock / period">
+            <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            {CLOCK_PRESETS[channel.sport].map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onPatch({ clock_label: p })}
+                className={cn(
+                  'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
+                  sb.clock === p && 'bg-primary',
+                )}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <Toggle label="Show on stream" checked={sb.visible} onChange={(v) => onPatch({ scoreboard_visible: v })} />
-      <Btn variant="ghost" disabled={sb.official} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
+      <Btn variant="ghost" disabled={driven} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
         Reset score
       </Btn>
     </section>
@@ -788,7 +860,7 @@ function SettingsPanel({
           </motion.div>
         ) : (
           <motion.div key="d" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <Btn variant="ghost" className="w-full justify-start text-primary hover:bg-background/10" onClick={() => setConfirm(true)}>
+            <Btn variant="ghost" className="w-full justify-start text-primary-ink hover:bg-background/10" onClick={() => setConfirm(true)}>
               <Trash2 className="size-4" aria-hidden /> Delete channel
             </Btn>
           </motion.div>
