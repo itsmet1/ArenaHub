@@ -2,10 +2,16 @@ import { useNavigate } from 'react-router-dom'
 import {
   Bell,
   CalendarClock,
+  Crown,
+  Eye,
+  EyeOff,
+  GitBranch,
+  Radio,
   CheckCircle2,
   CircleX,
   CornerUpLeft,
   Crosshair,
+  Flag,
   KeyRound,
   ListChecks,
   PencilLine,
@@ -14,6 +20,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { notificationsApi, teamsApi, type Notification } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
+import { useLiveTopics } from '@/lib/realtime'
 import { cn } from '@/lib/utils'
 import { RequireUser } from '../Gate'
 import { Container, Empty, Loading, PageHeader, outlineCls, useLoad } from '../kit'
@@ -28,7 +36,13 @@ const KINDS: Record<string, { label: string; icon: LucideIcon }> = {
   fixture_published: { label: 'Fixtures published', icon: ListChecks },
   time_changed: { label: 'Time changed', icon: CalendarClock },
   scorer_assigned: { label: 'Scorer assigned', icon: Crosshair },
+  match_finished: { label: 'Full time', icon: Flag },
   result_available: { label: 'Result available', icon: Trophy },
+  match_live: { label: 'Live now', icon: Radio },
+  knockout_draw: { label: 'Knockout draw', icon: GitBranch },
+  champion: { label: 'Champion', icon: Crown },
+  tournament_hidden: { label: 'Tournament hidden', icon: EyeOff },
+  tournament_unhidden: { label: 'Tournament visible again', icon: Eye },
   role_changed: { label: 'Role changed', icon: KeyRound },
   team_invitation: { label: 'Team invitation', icon: UserPlus },
   team_invitation_accepted: { label: 'Invitation accepted', icon: CheckCircle2 },
@@ -45,7 +59,9 @@ export function Notifications() {
 
 function List() {
   const nav = useNavigate()
+  const { user, refreshUser } = useAuth()
   const { data, error, reload, setData } = useLoad(() => notificationsApi.list(), [])
+  useLiveTopics([user && `user:${user.id}`], reload)
   const unread = data?.filter((n) => !n.is_read).length ?? 0
 
   const open = async (n: Notification) => {
@@ -65,7 +81,7 @@ function List() {
           tag="Signals"
           title={
             <>
-              Notifi<span className="text-primary">cations</span>
+              Notifi<span className="text-primary-ink">cations</span>
             </>
           }
           meta={<span className="font-mono text-xs uppercase tracking-widest">{unread} unread</span>}
@@ -84,7 +100,7 @@ function List() {
         />
         {error ? <ErrorBar>{error.message}</ErrorBar> : null}
         {!data && !error ? <Loading /> : null}
-        {data && !data.length ? <Empty title="Quiet for now">Approvals, fixtures, time changes and results land here.</Empty> : null}
+        {data && !data.length ? <Empty title="Quiet for now">Approvals, fixtures, time changes and results land here, and the news of tournaments you follow.</Empty> : null}
         {data && data.length ? (
           <ul className="flex flex-col border-2 border-foreground">
             {data.map((n) => {
@@ -99,7 +115,7 @@ function List() {
                   {invitationPlayerId ? (
                     <div className={cn('flex flex-col gap-3 px-4 py-4 md:px-6', !n.is_read && 'bg-primary/10')}>
                       <div className="flex items-start gap-4">
-                        <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                        <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary-ink')} aria-hidden />
                         <span className="flex min-w-0 flex-1 flex-col gap-1">
                           <span className="font-mono text-[10px] uppercase tracking-widest opacity-70">{kind.label} · {timeAgo(n.created_at)}</span>
                           <span className={cn(!n.is_read && 'font-semibold')}>{n.message}</span>
@@ -121,6 +137,9 @@ function List() {
                                 : item
                             ) ?? null)
                             window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
+                            // Accepting can turn a viewer into a player: pick up the new role so the
+                            // "My player page" link appears without a reload.
+                            await refreshUser()
                           } catch (err) {
                             setData((list) => list ?? null)
                           }
@@ -155,7 +174,7 @@ function List() {
                         !n.is_read && 'bg-primary/10',
                       )}
                     >
-                      <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary')} aria-hidden />
+                      <Icon className={cn('mt-0.5 size-5 shrink-0', !n.is_read && 'text-primary-ink')} aria-hidden />
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest opacity-70">
                           {!n.is_read ? <span className="size-2 rounded-full bg-primary" aria-label="Unread" /> : null}

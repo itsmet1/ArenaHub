@@ -8,6 +8,7 @@ import {
   MicOff,
   Minus,
   MonitorUp,
+  QrCode,
   Plus,
   Radio,
   RefreshCw,
@@ -15,7 +16,8 @@ import {
   Trash2,
   Video,
 } from 'lucide-react'
-import { api, ApiError, type Channel, type ChannelPatch, type Ingest } from '@/lib/api'
+import { api, ApiError, type Channel, type ChannelPatch, type Ingest, type MatchLink } from '@/lib/api'
+import { useLiveTopics } from '@/lib/realtime'
 import { useAuth } from '@/lib/auth'
 import { GateMessage, RequireUser } from '@/app/Gate'
 import { cn } from '@/lib/utils'
@@ -34,9 +36,11 @@ import {
   ViewerBadge,
   formatDuration,
   inputCls,
+  timeAgo,
   useNow,
   usePoll,
 } from '@/app/ui'
+import { ConfirmButton } from '@/app/kit'
 
 type Mode = 'browser' | 'encoder'
 
@@ -111,13 +115,15 @@ function StudioAccess() {
 
 function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest; onIngest: (i: Ingest) => void }) {
   const nav = useNavigate()
-  const { data: channel, error, setData } = usePoll(() => api.getChannel(slug), 3000, [slug])
+  const { data: channel, error, setData, refresh } = usePoll(() => api.getChannel(slug), 3000, [slug], [`channel:${slug}`])
+  // A linked fixture's result shows on the overlay as soon as it is confirmed.
+  useLiveTopics([channel?.match && `tournament:${channel.match.tournament_id}`], refresh)
   const [mode, setMode] = useState<Mode>('browser')
   const bc = useBroadcast(ingest)
   const now = useNow(1000)
 
   const patch = async (body: ChannelPatch) => {
-    if (channel) {
+    if (channel && body.match_id === undefined) {
       // optimistic: reflect the change immediately
       const sb = { ...channel.scoreboard }
       if (body.home_team !== undefined) sb.home_team = body.home_team
@@ -130,7 +136,8 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
     }
     try {
       setData(await api.updateChannel(slug, body))
-    } catch {
+    } catch (e) {
+      if (body.match_id !== undefined) throw e // the match picker shows why
       /* next poll restores server state */
     }
   }
@@ -181,6 +188,17 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
           <ErrorBar>Media server unreachable. Start MediaMTX (see backend/README.md) to go live.</ErrorBar>
         ) : null}
 
+        {channel ? (
+          <StopControl
+            channel={channel}
+            onStop={async () => {
+              if (browserLive || bc.phase === 'connecting') bc.endLive()
+              setData((await api.stopChannel(slug)).channel)
+            }}
+            onResume={async () => setData(await api.resumeChannel(slug))}
+          />
+        ) : null}
+
         <div className="grid gap-6 lg:grid-cols-12">
           {/* ---------------------------------------------------- left: source */}
           <div className="flex flex-col gap-4 lg:col-span-8">
@@ -196,7 +214,7 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
             />
 
             {mode === 'browser' ? (
-              <BrowserPanel bc={bc} channel={channel} ready />
+              <BrowserPanel bc={bc} channel={channel} ready={!channel?.stopped_at} />
             ) : (
               <EncoderPanel channel={channel} ingest={ingest} slug={slug} onRotated={onIngest} />
             )}
@@ -220,6 +238,54 @@ function StudioInner({ slug, ingest, onIngest }: { slug: string; ingest: Ingest;
         </div>
       </div>
     </Page>
+  )
+}
+
+/* ======================================================================= stop */
+
+/** End a broadcast from any source (this browser, OBS, a phone app) so it can't simply reconnect. */
+function StopControl({ channel, onStop, onResume }: { channel: Channel; onStop: () => Promise<void>; onResume: () => Promise<void> }) {
+  const [error, setError] = useState<string | null>(null)
+  const act = (fn: () => Promise<void>) => async () => {
+    setError(null)
+    try {
+      await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  if (channel.stopped_at) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-foreground bg-foreground/5 p-4" role="status">
+        <p className="text-sm">
+          <strong>Stream stopped</strong> {timeAgo(channel.stopped_at)}. Encoders can't connect until you allow it again; the
+          stream key stays the same.
+        </p>
+        {channel.can_manage ? (
+          <Btn variant="solid" onClick={act(onResume)}>
+            <Radio className="size-4" aria-hidden /> Allow streaming again
+          </Btn>
+        ) : null}
+        {error ? <ErrorBar>{error}</ErrorBar> : null}
+      </div>
+    )
+  }
+  if (!channel.status.live || !channel.can_stop) return null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-primary p-4">
+      <p className="text-sm">
+        On air. <strong>Stop stream</strong> disconnects whatever is broadcasting (OBS, a phone app or this browser) and keeps it
+        from reconnecting.
+      </p>
+      <ConfirmButton
+        label="Stop stream"
+        icon={<Square className="size-4 fill-current" aria-hidden />}
+        question="Stop the broadcast for every viewer?"
+        confirmLabel="Yes, stop it"
+        onConfirm={act(onStop)}
+      />
+      {error ? <ErrorBar>{error}</ErrorBar> : null}
+    </div>
   )
 }
 
@@ -301,7 +367,7 @@ function BrowserPanel({
               <div className="absolute inset-x-0 bottom-0 flex flex-wrap gap-x-6 gap-y-1 bg-foreground/85 px-4 py-2 font-mono text-[10px] uppercase tracking-widest">
                 <span>{bc.stats.width}×{bc.stats.height}</span>
                 <span>{bc.stats.fps} fps</span>
-                <span className={cn(bc.stats.kbps < 300 && 'text-primary')}>{bc.stats.kbps.toLocaleString()} kbps</span>
+                <span className={cn(bc.stats.kbps < 300 && 'text-primary-ink')}>{bc.stats.kbps.toLocaleString()} kbps</span>
                 <span className="opacity-60">WebRTC · WHIP</span>
               </div>
             ) : null}
@@ -423,15 +489,16 @@ function EncoderPanel({
             <CopyField label="Server" value={ingest.rtmp_server} />
             <CopyField label="Stream key" value={ingest.rtmp_stream_key} secret />
             <CopyField label="Full URL · phone apps (Larix, etc.)" value={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} secret />
+            <PhoneQr url={`${ingest.rtmp_server}/${ingest.rtmp_stream_key}`} name={channel?.title ?? slug} />
             {/localhost|127\.0\.0\.1/.test(ingest.rtmp_server) ? (
-              <p className="text-xs text-primary">
-                This address only works on this computer. To stream from a phone, start the API with its public
-                addresses set to this computer's network IP (see backend/README.md).
+              <p className="text-xs text-primary-ink">
+                This address only works on this computer. To stream from a phone, open this page using the
+                computer's network address (e.g. http://192.168.x.x:3000) and this address will follow it.
               </p>
             ) : null}
           </Block>
           <Block n="02" title="WHIP" note="OBS 30+: Service “WHIP”. Sub-second for viewers, with sound.">
-            <CopyField label="Server" value={ingest.whip_url} />
+            <CopyField label="Server" value={new URL(ingest.whip_url, window.location.href).toString()} />
             <CopyField label="Bearer token" value={ingest.stream_key} secret />
           </Block>
           <Block n="03" title="SRT" note="Unstable networks (mobile data). Paste as the full URL.">
@@ -477,10 +544,82 @@ function EncoderPanel({
       )}
       {channel && !channel.status.webrtc_audio_ok && channel.status.live ? (
         <p className="border-l-4 border-accent pl-4 text-sm opacity-80">
-          This stream carries AAC audio (RTMP). Viewers get it over low-latency HLS (~2–3 s) so they keep sound. Use WHIP
+          This stream carries AAC audio (RTMP). Viewers get it over HLS (~3–5 s) so they keep sound. Use WHIP
           with Opus for sub-second latency with audio.
         </p>
       ) : null}
+    </div>
+  )
+}
+
+/** Larix Broadcaster "Grove" link: opening it (e.g. by scanning) adds the connection in Larix. */
+function larixLink(url: string, name: string) {
+  const q = [
+    ['conn[][url]', url],
+    ['conn[][name]', `ArenaHub · ${name}`.slice(0, 60)],
+    ['conn[][overwrite]', 'on'],
+  ]
+  return `larix://set/v1?${q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')}`
+}
+
+/**
+ * Scan-to-connect for phone encoders. The code contains the stream key, so it stays hidden until
+ * asked for, and is drawn locally (nothing is sent to a QR service).
+ */
+function PhoneQr({ url, name }: { url: string; name: string }) {
+  const [kind, setKind] = useState<'larix' | 'url'>('larix')
+  const [shown, setShown] = useState(false)
+  const [src, setSrc] = useState<string | null>(null)
+  const text = kind === 'larix' ? larixLink(url, name) : url
+
+  useEffect(() => {
+    if (!shown) return
+    let alive = true
+    import('qrcode')
+      .then((qr) => qr.toDataURL(text, { margin: 2, width: 264, errorCorrectionLevel: 'M' }))
+      .then(
+        (data) => alive && setSrc(data),
+        () => alive && setSrc(null),
+      )
+    return () => {
+      alive = false
+    }
+  }, [shown, text])
+
+  if (!shown) {
+    return (
+      <Btn variant="outline" onClick={() => setShown(true)}>
+        <QrCode className="size-4" aria-hidden /> Show QR for phone
+      </Btn>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-3 border-2 border-foreground p-3">
+      <Segmented
+        label="QR code contents"
+        value={kind}
+        onChange={setKind}
+        options={[
+          { value: 'larix', label: 'Larix' },
+          { value: 'url', label: 'Plain URL' },
+        ]}
+      />
+      <div className="flex flex-wrap items-start gap-4">
+        {src ? (
+          <img src={src} alt={kind === 'larix' ? 'QR code that adds this channel to Larix Broadcaster' : 'QR code of the RTMP URL'} className="size-44 bg-white [image-rendering:pixelated]" />
+        ) : (
+          <div className="size-44 animate-pulse bg-foreground/10" />
+        )}
+        <p className="min-w-40 flex-1 text-sm opacity-80">
+          {kind === 'larix'
+            ? 'Scan with the phone camera: Larix Broadcaster opens and adds this connection. Then tap the record button to go live.'
+            : 'For other apps: scan, then paste the copied URL into the app’s RTMP connection.'}{' '}
+          <strong>Contains your stream key.</strong> Don’t show it on stream.
+        </p>
+      </div>
+      <Btn variant="ghost" onClick={() => setShown(false)}>
+        Hide QR
+      </Btn>
     </div>
   )
 }
@@ -489,7 +628,7 @@ function Block({ n, title, note, children }: { n: string; title: string; note: s
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline gap-3">
-        <span className="font-mono text-xs text-primary">{n}</span>
+        <span className="font-mono text-xs text-primary-ink">{n}</span>
         <h3 className="display text-4xl">{title}</h3>
       </div>
       <p className="text-sm opacity-70">{note}</p>
@@ -507,8 +646,71 @@ const CLOCK_PRESETS: Record<Channel['sport'], string[]> = {
   other: ['Live', 'Break', 'Final'],
 }
 
-function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => void }) {
+function matchLabel(m: MatchLink) {
+  return `${m.home_team} vs ${m.away_team} · ${m.round_name} · ${m.tournament_name}`
+}
+
+/** Put a fixture on this stream: its teams (and, once confirmed, its result) drive the overlay. */
+function MatchPicker({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
+  const [options, setOptions] = useState<MatchLink[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.linkableMatches().then(setOptions, () => setOptions([]))
+  }, [])
+  const linked = channel.match
+  const list = options ?? []
+  const all = linked && !list.some((m) => m.id === linked.id) ? [linked, ...list] : list
+
+  const choose = async (value: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await onPatch({ match_id: value ? Number(value) : null })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Fixture on this stream">
+        <select
+          className={inputCls}
+          value={linked?.id ?? ''}
+          disabled={busy || options === null}
+          onChange={(e) => void choose(e.target.value)}
+        >
+          <option value="">Not linked: type the team names</option>
+          {all.map((m) => (
+            <option key={m.id} value={m.id}>
+              {matchLabel(m)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {linked ? (
+        <Link
+          to={`/tournaments/${linked.tournament_id}?tab=fixtures`}
+          className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest opacity-70 hover:text-primary-ink hover:opacity-100"
+        >
+          <ExternalLink className="size-3" aria-hidden /> Open {linked.tournament_name} fixtures
+        </Link>
+      ) : options && !options.length ? (
+        <p className="text-xs opacity-60">No upcoming fixtures you organize or score.</p>
+      ) : null}
+      {error ? <ErrorBar>{error}</ErrorBar> : null}
+    </div>
+  )
+}
+
+function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: ChannelPatch) => Promise<void> }) {
   const sb = channel.scoreboard
+  const linked = Boolean(channel.match)
+  // The linked match's scorer (or its confirmed result) drives the score; the studio can't override it.
+  const driven = sb.source !== 'studio'
   const [home, setHome] = useState(sb.home_team)
   const [away, setAway] = useState(sb.away_team)
   const [clock, setClock] = useState(sb.clock)
@@ -536,8 +738,20 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
     <section className="flex flex-col gap-4 border-2 border-foreground p-5">
       <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
         <span>Scoreboard overlay</span>
-        <span className="text-primary">Updates viewers in ~3 s</span>
+        <span className="text-primary-ink">Updates viewers instantly</span>
       </div>
+
+      <MatchPicker channel={channel} onPatch={onPatch} />
+      {sb.official ? (
+        <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
+          Showing the <strong>official result</strong> confirmed for this fixture.
+        </p>
+      ) : sb.source === 'live' ? (
+        <p className="border-2 border-primary bg-primary/10 px-3 py-2 text-sm">
+          Showing the <strong>live score</strong> from this fixture's scorer. The score, period and clock follow
+          their console.
+        </p>
+      ) : null}
 
       {(['home', 'away'] as const).map((side) => {
         const score = side === 'home' ? sb.home_score : sb.away_score
@@ -547,20 +761,22 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
             <input
               aria-label={`${side} team name`}
               maxLength={40}
+              readOnly={linked}
+              title={linked ? 'Set by the linked fixture' : undefined}
               placeholder={side === 'home' ? 'Home team' : 'Away team'}
-              className="display w-full border-b-2 border-foreground bg-transparent py-1 text-3xl outline-none placeholder:opacity-30 focus:border-primary"
-              {...bind(side, side === 'home' ? home : away, side === 'home' ? setHome : setAway, (v) =>
-                onPatch(side === 'home' ? { home_team: v } : { away_team: v }),
-              )}
+              className="display w-full border-b-2 border-foreground bg-transparent py-1 text-3xl outline-none placeholder:opacity-30 focus:border-primary read-only:border-dashed read-only:opacity-80"
+              {...bind(side, side === 'home' ? home : away, side === 'home' ? setHome : setAway, (v) => {
+                if (!linked) void onPatch(side === 'home' ? { home_team: v } : { away_team: v })
+              })}
             />
             <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
-              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0} onClick={() => onPatch({ [key]: score - 1 })}>
+              <Btn variant="outline" aria-label={`Decrease ${side} score`} disabled={score === 0 || driven} onClick={() => onPatch({ [key]: score - 1 })}>
                 <Minus className="size-4" aria-hidden />
               </Btn>
-              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary" aria-live="polite">
+              <span className="display grid min-w-16 place-items-center bg-foreground px-4 text-5xl text-primary-ink" aria-live="polite">
                 {score}
               </span>
-              <Btn variant="solid" aria-label={`Increase ${side} score`} onClick={() => onPatch({ [key]: score + 1 })}>
+              <Btn variant="solid" aria-label={`Increase ${side} score`} disabled={driven} onClick={() => onPatch({ [key]: score + 1 })}>
                 <Plus className="size-4" aria-hidden />
               </Btn>
             </div>
@@ -568,26 +784,30 @@ function ScoreboardPanel({ channel, onPatch }: { channel: Channel; onPatch: (b: 
         )
       })}
 
-      <Field label="Clock / period">
-        <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
-      </Field>
-      <div className="flex flex-wrap gap-2">
-        {CLOCK_PRESETS[channel.sport].map((p) => (
-          <button
-            key={p}
-            type="button"
-            onClick={() => onPatch({ clock_label: p })}
-            className={cn(
-              'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
-              sb.clock === p && 'bg-primary',
-            )}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
+      {driven ? null : (
+        <>
+          <Field label="Clock / period">
+            <input className={inputCls} maxLength={20} placeholder="63′" {...bind('clock', clock, setClock, (v) => onPatch({ clock_label: v }))} />
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            {CLOCK_PRESETS[channel.sport].map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onPatch({ clock_label: p })}
+                className={cn(
+                  'border-2 border-foreground px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest transition-colors hover:bg-foreground hover:text-background',
+                  sb.clock === p && 'bg-primary',
+                )}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <Toggle label="Show on stream" checked={sb.visible} onChange={(v) => onPatch({ scoreboard_visible: v })} />
-      <Btn variant="ghost" onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
+      <Btn variant="ghost" disabled={driven} onClick={() => onPatch({ home_score: 0, away_score: 0, clock_label: '' })}>
         Reset score
       </Btn>
     </section>
@@ -640,7 +860,7 @@ function SettingsPanel({
           </motion.div>
         ) : (
           <motion.div key="d" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <Btn variant="ghost" className="w-full justify-start text-primary hover:bg-background/10" onClick={() => setConfirm(true)}>
+            <Btn variant="ghost" className="w-full justify-start text-primary-ink hover:bg-background/10" onClick={() => setConfirm(true)}>
               <Trash2 className="size-4" aria-hidden /> Delete channel
             </Btn>
           </motion.div>

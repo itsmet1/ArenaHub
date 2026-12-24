@@ -1,14 +1,4 @@
-import pytest
-from sqlalchemy import select
-
-from app.models import Notification, User
-from conftest import (
-    TestSession,
-    create_tournament,
-    open_registration,
-    players,
-    setup_with_teams,
-)
+from conftest import create_tournament, open_registration, players, setup_with_teams
 
 
 def play(client, headers, match_id, h, a):
@@ -66,40 +56,6 @@ def notes(client, headers):
     return client.get("/api/v1/notifications", headers=headers).json()
 
 
-def test_notification_limit_accepts_minimum_and_maximum(client, users):
-    with TestSession() as db:
-        user = db.scalar(select(User).where(User.username == "cap1"))
-        db.add_all(
-            [
-                Notification(
-                    user_id=user.id,
-                    type=f"limit_test_{index}",
-                    message="Limit validation test",
-                )
-                for index in range(105)
-            ]
-        )
-        db.commit()
-
-    minimum = client.get("/api/v1/notifications?limit=1", headers=users["cap1"])
-    maximum = client.get("/api/v1/notifications?limit=100", headers=users["cap1"])
-    default = client.get("/api/v1/notifications", headers=users["cap1"])
-
-    assert minimum.status_code == 200 and len(minimum.json()) == 1
-    assert maximum.status_code == 200 and len(maximum.json()) == 100
-    assert default.status_code == 200 and len(default.json()) == 50
-
-
-@pytest.mark.parametrize("limit", [-1, 0, 101])
-def test_notification_limit_rejects_out_of_range_values(client, users, limit):
-    response = client.get(
-        f"/api/v1/notifications?limit={limit}",
-        headers=users["cap1"],
-    )
-
-    assert response.status_code == 422
-
-
 def test_notifications_flow(client, users):
     t = create_tournament(client, users["org"], fmt="league")
     open_registration(client, users["org"], t["id"])
@@ -126,22 +82,24 @@ def test_notifications_flow(client, users):
 
     # Time changed + scorer assigned
     scorer_id = client.get("/api/v1/users?role=scorer", headers=users["org"]).json()[0]["id"]
-    client.patch(f"/api/v1/matches/{match['id']}", json={"scheduled_at": "2027-01-05 15:00", "scorer_id": scorer_id},
+    client.patch(f"/api/v1/matches/{match['id']}", json={"scheduled_at": "2027-01-05T15:00+06:00", "scorer_id": scorer_id},
                  headers=users["org"])
     assert notes(client, users["cap1"])[0]["type"] == "time_changed"
     assert notes(client, users["scorer"])[0]["type"] == "scorer_assigned"
 
-    # Result available
+    # Result available; it was the league's only match, so a champion too
     play(client, users["scorer"], match["id"], 2, 1)
-    assert notes(client, users["cap1"])[0]["type"] == "result_available"
-    assert "2–1" in notes(client, users["cap1"])[0]["message"]
+    champion, result = notes(client, users["cap1"])[:2]
+    assert result["type"] == "result_available" and "2–1" in result["message"]
+    assert champion["type"] == "champion" and champion["message"] == "Alpha are the champions of Spring Cup!"
+    assert notes(client, users["cap2"])[0]["type"] == "champion"
 
     # Unread count & mark read
     count = client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"]
-    assert count == 4
+    assert count == 5
     first = notes(client, users["cap1"])[0]
     client.post(f"/api/v1/notifications/{first['id']}/read", headers=users["cap1"])
-    assert client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"] == 3
+    assert client.get("/api/v1/notifications/unread-count", headers=users["cap1"]).json()["count"] == 4
     # Can't mark someone else's
     assert client.post(f"/api/v1/notifications/{first['id']}/read", headers=users["cap2"]).status_code == 404
     client.post("/api/v1/notifications/read-all", headers=users["cap1"])

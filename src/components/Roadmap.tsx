@@ -70,7 +70,7 @@ export function Roadmap() {
             </div>
 
             <div className="flex flex-1 flex-col gap-4 bg-foreground p-6 text-background">
-              <span className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
+              <span className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary-ink">
                 <Sparkles className="size-4" aria-hidden /> Small AI helper
               </span>
               <div className="flex flex-wrap gap-2">

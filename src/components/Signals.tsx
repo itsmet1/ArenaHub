@@ -91,7 +91,7 @@ export function Signals() {
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="flex flex-col gap-6 border-2 border-background/30 p-6">
             <div className="flex items-center gap-3">
-              <Bell className="size-5 text-primary" aria-hidden />
+              <Bell className="size-5 text-primary-ink" aria-hidden />
               <span className="font-mono text-xs uppercase tracking-widest">Your notifications</span>
             </div>
 
@@ -144,7 +144,7 @@ export function Signals() {
           <div className="flex flex-col gap-6 border-2 border-background/30 p-6">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <Bot className="size-5 text-primary" aria-hidden />
+                <Bot className="size-5 text-primary-ink" aria-hidden />
                 <span className="font-mono text-xs uppercase tracking-widest">Arena helper</span>
               </div>
               <span className="border border-background/30 px-2 py-1 font-mono text-[10px] uppercase tracking-widest opacity-70">
@@ -165,7 +165,7 @@ export function Signals() {
                   )}
                 >
                   <span className="leading-snug">{item.q}</span>
-                  {item.guarded ? <Lock className="size-4 shrink-0 text-primary" aria-label="Protected action" /> : null}
+                  {item.guarded ? <Lock className="size-4 shrink-0 text-primary-ink" aria-label="Protected action" /> : null}
                 </button>
               ))}
             </div>
@@ -184,7 +184,7 @@ export function Signals() {
                   ) : null}
                 </>
               ) : (
-                <p className="font-mono text-xs uppercase tracking-widest opacity-80">Pick a question to ask the helper.</p>
+                <p className="font-mono text-xs uppercase tracking-widest">Pick a question to ask the helper.</p>
               )}
             </div>
           </div>

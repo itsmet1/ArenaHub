@@ -1,418 +1,190 @@
+"""The ArenaHub data sent to the AI with a question.
+
+Read-only, and built from the same rules as the rest of the API: services/moderation.py decides who
+may see a tournament, services/standings.py computes the tables. It never holds emails, player names,
+review notes, stream keys or ids.
+
+Every list says how many records there are in `total` and how many are included in `shown`, so the
+model doesn't mistake a shortened list for the whole.
+"""
 import json
 
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from ...models import (
-    Match,
-    Organization,
-    OrganizationMember,
-    OrganizationMemberStatus,
-    OrganizationStatus,
-    Role,
-    Team,
-    TeamStatus,
-    Tournament,
-    TournamentStatus,
-    User,
-)
-from ...routers.common import TournamentCapability, has_tournament_permission
-from ...routers.organization_common import can_access_organization, is_organization_owner
-from .contracts import (
-    AIContextBundle,
-    AIContextCategory,
-    AIContextSelection,
-    AssignedMatchContext,
-    OrganizationProfileContext,
-    RegistrationContext,
-    TournamentContext,
-)
+from ...models import Match, MatchStatus, TeamStatus, Tournament, TournamentFormat, TournamentStatus, User, utcnow
+from ..cricket import result_text
+from ..moderation import can_view
+from ..sports import is_cricket
+from ..standings import compute_standings
+from .contracts import AIContextCategory, AIContextSelection
 
-MAX_CONTEXT_RECORDS_PER_CATEGORY = 4
-MAX_CONTEXT_BYTES = 8 * 1024
+MAX_LIST_ITEMS = 10  # tournaments and assigned matches
+MAX_DETAIL_ITEMS = 30  # teams, table rows and matches of the chosen tournament
+MAX_RULES_CHARS = 1500
+# With the instructions, the question and the answer this fits the default context window
+# (ARENAHUB_OLLAMA_CONTEXT_TOKENS). A longer prompt would be cut by Ollama without any error.
+MAX_CONTEXT_BYTES = 12_000
 
 
 class AIContextAccessError(Exception):
-    """An explicitly requested resource was missing or outside the caller's access."""
+    """The requested tournament is missing or the caller may not see it."""
 
 
-class AIContextSizeLimitError(Exception):
-    """The authorized context projection exceeded its serialized size limit."""
+def _section(items: list, limit: int, total: int | None = None) -> dict:
+    """A list with its real length. Put the most important items first: the rest are cut first."""
+    shown = items[:limit]
+    return {"total": len(items) if total is None else total, "shown": len(shown), "items": shown}
 
 
-def _approved_count():
-    return (
-        select(func.count(Team.id))
-        .where(
-            Team.tournament_id == Tournament.id,
-            Team.status == TeamStatus.approved,
+def _team_count(t: Tournament, status: TeamStatus) -> int:
+    return sum(1 for team in t.teams if team.status == status)
+
+
+def _summary(t: Tournament) -> dict:
+    return {
+        "name": t.name,
+        "sport": t.sport,
+        "format": t.format.value,
+        "status": t.status.value,
+        "start_date": t.start_date,
+        "end_date": t.end_date,
+        "venue": t.venue,
+        "approved_teams": _team_count(t, TeamStatus.approved),
+        "max_teams": t.max_teams,
+    }
+
+
+def _tournaments(db: Session, *conditions, pending: bool = False) -> dict:
+    total = db.scalar(select(func.count(Tournament.id)).where(*conditions))
+    rows = db.scalars(
+        select(Tournament).where(*conditions)
+        .order_by(Tournament.created_at.desc(), Tournament.id.desc()).limit(MAX_LIST_ITEMS)
+    ).all()
+    items = []
+    for t in rows:
+        item = _summary(t)
+        if pending:
+            item["pending_teams"] = _team_count(t, TeamStatus.pending)
+            item["hidden_by_admin"] = t.hidden_at is not None
+        items.append(item)
+    return _section(items, MAX_LIST_ITEMS, total)
+
+
+def _match(m: Match) -> dict:
+    item = {
+        "stage": f"Group {m.group_label}, {m.round_name}" if m.group_label else m.round_name,
+        "home": m.home_team.name if m.home_team else None,
+        "away": m.away_team.name if m.away_team else None,
+        "status": m.status.value,
+        "kickoff": m.scheduled_at,
+        "venue": m.venue,
+    }
+    if m.status == MatchStatus.scheduled:
+        return item
+    item["home_score"], item["away_score"] = m.home_score, m.away_score
+    if is_cricket(m.tournament.sport):
+        item["home_wickets"], item["away_wickets"] = m.home_wickets, m.away_wickets
+        item["result"] = result_text(m)
+    if m.status == MatchStatus.completed:
+        winner = {m.home_team_id: m.home_team, m.away_team_id: m.away_team}.get(m.winner_team_id)
+        item["outcome"] = (
+            "no result" if m.no_result else f"{winner.name} won" if winner and m.winner_team_id else "draw"
         )
-        .correlate(Tournament)
-        .scalar_subquery()
-    )
+    return item
 
 
-def _tournament_summary_statement():
-    return select(
-        Tournament.id,
-        Tournament.name,
-        Tournament.sport,
-        Tournament.format,
-        Tournament.status,
-        Tournament.start_date,
-        Tournament.end_date,
-        _approved_count().label("approved_count"),
-    )
+def _assigned_matches(db: Session, user: User) -> dict:
+    rows = db.scalars(
+        select(Match).join(Tournament)
+        .where(Match.scorer_id == user.id, Match.is_bye.is_(False), Tournament.hidden_at.is_(None))
+    ).all()
+    # What still needs the scorer comes first.
+    rows = sorted(rows, key=lambda m: (m.status == MatchStatus.completed, m.scheduled_at or "9999", m.id))
+    return _section([{"tournament": m.tournament.name, **_match(m)} for m in rows], MAX_LIST_ITEMS)
 
 
-def _to_tournament_context(row) -> TournamentContext:
-    return TournamentContext(
-        name=row.name,
-        sport=row.sport,
-        format=row.format.value,
-        status=row.status.value,
-        start_date=row.start_date,
-        end_date=row.end_date,
-        approved_count=row.approved_count,
-    )
+def _table(rows, cricket: bool) -> dict:
+    items = []
+    for position, r in enumerate(rows, start=1):
+        item = {
+            "position": position, "team": r.team_name, "played": r.played, "won": r.won, "drawn": r.drawn,
+            "lost": r.lost, "scored": r.goals_for, "conceded": r.goals_against, "points": r.points,
+        }
+        if cricket:
+            item["no_result"], item["net_run_rate"] = r.no_result, r.nrr
+        items.append(item)
+    return _section(items, MAX_DETAIL_ITEMS)
 
 
-def _verify_explicit_ids(requested_ids: list[int], result_count: int) -> None:
-    if requested_ids and result_count != len(requested_ids):
+def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
+    t = db.get(Tournament, tournament_id)
+    if not can_view(user, t):
         raise AIContextAccessError()
 
-
-def _public_tournaments(
-    db: Session,
-    requested_ids: list[int],
-) -> list[TournamentContext]:
-    statement = _tournament_summary_statement().where(
-        Tournament.status != TournamentStatus.draft
-    )
-    if requested_ids:
-        statement = statement.where(Tournament.id.in_(requested_ids))
-    rows = db.execute(
-        statement.order_by(Tournament.created_at.desc(), Tournament.id.desc()).limit(
-            MAX_CONTEXT_RECORDS_PER_CATEGORY
-        )
-    ).all()
-    _verify_explicit_ids(requested_ids, len(rows))
-    return [_to_tournament_context(row) for row in rows]
-
-
-def _owned_tournaments(
-    db: Session,
-    user: User,
-    requested_ids: list[int],
-) -> list[TournamentContext]:
-    active_owned_organization = (
-        select(Organization.id)
-        .where(
-            Organization.id == Tournament.owner_organization_id,
-            Organization.owner_user_id == user.id,
-            Organization.status == OrganizationStatus.active,
-        )
-        .exists()
-    )
-    statement = _tournament_summary_statement().where(
-        or_(
-            Tournament.owner_user_id == user.id,
-            active_owned_organization,
-        )
-    )
-    if requested_ids:
-        statement = statement.where(Tournament.id.in_(requested_ids))
-    rows = db.execute(
-        statement.order_by(Tournament.created_at.desc(), Tournament.id.desc()).limit(
-            MAX_CONTEXT_RECORDS_PER_CATEGORY
-        )
-    ).all()
-
-    projections: list[TournamentContext] = []
-    for row in rows:
-        tournament = db.get(Tournament, row.id)
-        if tournament is not None and has_tournament_permission(
-            db,
-            user,
-            tournament,
-            TournamentCapability.manage_settings,
-        ):
-            projections.append(_to_tournament_context(row))
-    _verify_explicit_ids(requested_ids, len(projections))
-    return projections
+    matches = sorted((m for m in t.matches if not m.is_bye), key=lambda m: (m.round, m.position))
+    approved = [team for team in t.teams if team.status == TeamStatus.approved]
+    champion = next((team.name for team in t.teams if team.id == t.champion_team_id), None)
+    details = {
+        **_summary(t),
+        "champion": champion,
+        "rules": t.rules[:MAX_RULES_CHARS] if t.rules else None,
+        "rules_shortened": bool(t.rules and len(t.rules) > MAX_RULES_CHARS),
+        "teams": _section(sorted(team.name for team in approved), MAX_DETAIL_ITEMS),
+        "live_or_unconfirmed_matches": _section(
+            [_match(m) for m in matches if m.status in (MatchStatus.live, MatchStatus.finished)], MAX_DETAIL_ITEMS),
+        "results_latest_first": _section(
+            [_match(m) for m in reversed(matches) if m.status == MatchStatus.completed], MAX_DETAIL_ITEMS),
+        "upcoming_matches": _section(
+            [_match(m) for m in matches if m.status == MatchStatus.scheduled], MAX_DETAIL_ITEMS),
+    }
+    if t.format != TournamentFormat.knockout:
+        details["points"] = {"win": t.points_win, "draw": t.points_draw, "loss": t.points_loss}
+        standings = compute_standings(t)
+        if t.format == TournamentFormat.groups:
+            details["teams_through_per_group"] = t.advance_per_group
+            details["group_tables"] = {g.label: _table(g.table, standings.cricket) for g in standings.groups}
+        else:
+            details["table"] = _table(standings.table, standings.cricket)
+    return details
 
 
-def _management_candidates(db: Session, user: User, requested_ids: list[int]):
-    statement = _tournament_summary_statement()
-    if user.role != Role.admin:
-        active_membership = (
-            select(OrganizationMember.id)
-            .join(
-                Organization,
-                Organization.id == OrganizationMember.organization_id,
-            )
-            .where(
-                OrganizationMember.organization_id
-                == Tournament.owner_organization_id,
-                OrganizationMember.user_id == user.id,
-                OrganizationMember.status == OrganizationMemberStatus.active,
-                Organization.status == OrganizationStatus.active,
-            )
-            .exists()
-        )
-        active_owned_organization = (
-            select(Organization.id)
-            .where(
-                Organization.id == Tournament.owner_organization_id,
-                Organization.owner_user_id == user.id,
-                Organization.status == OrganizationStatus.active,
-            )
-            .exists()
-        )
-        statement = statement.where(
-            or_(
-                Tournament.owner_user_id == user.id,
-                active_owned_organization,
-                active_membership,
-            )
-        )
-    if requested_ids:
-        statement = statement.where(Tournament.id.in_(requested_ids))
-    return db.execute(
-        statement.order_by(Tournament.created_at.desc(), Tournament.id.desc()).limit(
-            MAX_CONTEXT_RECORDS_PER_CATEGORY
-        )
-    ).all()
+def serialize_ai_context(context: dict) -> str:
+    return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
 
 
-def _registration_management(
-    db: Session,
-    user: User,
-    requested_ids: list[int],
-) -> list[RegistrationContext]:
-    authorized_rows: list[tuple[object, bool]] = []
-    for row in _management_candidates(db, user, requested_ids):
-        tournament = db.get(Tournament, row.id)
-        if tournament is None or not has_tournament_permission(
-            db,
-            user,
-            tournament,
-            TournamentCapability.view_management,
-        ):
-            continue
-        can_manage = has_tournament_permission(
-            db,
-            user,
-            tournament,
-            TournamentCapability.manage_registrations,
-        )
-        authorized_rows.append((row, can_manage))
-
-    _verify_explicit_ids(requested_ids, len(authorized_rows))
-    manageable_ids = [row.id for row, can_manage in authorized_rows if can_manage]
-    pending_counts: dict[int, int] = {}
-    if manageable_ids:
-        pending_counts = {
-            tournament_id: count
-            for tournament_id, count in db.execute(
-                select(Team.tournament_id, func.count(Team.id))
-                .where(
-                    Team.tournament_id.in_(manageable_ids),
-                    Team.status == TeamStatus.pending,
-                )
-                .group_by(Team.tournament_id)
-            ).all()
-        }
-
-    return [
-        RegistrationContext(
-            **_to_tournament_context(row).model_dump(),
-            pending_count=pending_counts.get(row.id, 0) if can_manage else None,
-        )
-        for row, can_manage in authorized_rows
-    ]
-
-
-def _assigned_matches(
-    db: Session,
-    user: User,
-    requested_ids: list[int],
-) -> list[AssignedMatchContext]:
-    if user.role not in (Role.scorer, Role.admin):
-        _verify_explicit_ids(requested_ids, 0)
+def _sections(value) -> list[dict]:
+    if not isinstance(value, dict):
         return []
-
-    home_team = aliased(Team)
-    away_team = aliased(Team)
-    statement = (
-        select(
-            Match.id,
-            Tournament.name.label("tournament_name"),
-            Match.round,
-            Match.round_name,
-            home_team.name.label("home_team"),
-            away_team.name.label("away_team"),
-            Match.scheduled_at,
-            Match.status,
-            Match.home_score,
-            Match.away_score,
-        )
-        .join(Tournament, Tournament.id == Match.tournament_id)
-        .outerjoin(home_team, home_team.id == Match.home_team_id)
-        .outerjoin(away_team, away_team.id == Match.away_team_id)
-        .where(Match.scorer_id == user.id)
-    )
-    if requested_ids:
-        statement = statement.where(Match.id.in_(requested_ids))
-    rows = db.execute(
-        statement.order_by(
-            Match.status,
-            Match.round,
-            Match.position,
-            Match.id,
-        ).limit(MAX_CONTEXT_RECORDS_PER_CATEGORY)
-    ).all()
-    _verify_explicit_ids(requested_ids, len(rows))
-    return [
-        AssignedMatchContext(
-            tournament_name=row.tournament_name,
-            round=row.round,
-            round_name=row.round_name,
-            home_team=row.home_team,
-            away_team=row.away_team,
-            scheduled_at=row.scheduled_at,
-            status=row.status.value,
-            home_score=row.home_score,
-            away_score=row.away_score,
-        )
-        for row in rows
-    ]
+    if "items" in value and "shown" in value:
+        return [value]
+    return [section for child in value.values() for section in _sections(child)]
 
 
-def _organization_profiles(
-    db: Session,
-    user: User,
-    requested_ids: list[int],
-) -> list[OrganizationProfileContext]:
-    statement = select(
-        Organization.id,
-        Organization.name,
-        Organization.slug,
-        Organization.status,
-    )
-    if requested_ids:
-        statement = statement.where(Organization.id.in_(requested_ids))
-    if user.role == Role.admin:
-        if not requested_ids:
-            return []
-    else:
-        active_membership = (
-            select(OrganizationMember.id)
-            .where(
-                OrganizationMember.organization_id == Organization.id,
-                OrganizationMember.user_id == user.id,
-                OrganizationMember.status == OrganizationMemberStatus.active,
-            )
-            .exists()
-        )
-        statement = statement.where(
-            Organization.status == OrganizationStatus.active,
-            or_(
-                Organization.owner_user_id == user.id,
-                active_membership,
-            ),
-        )
-
-    rows = db.execute(
-        statement.order_by(Organization.name, Organization.id).limit(
-            MAX_CONTEXT_RECORDS_PER_CATEGORY
-        )
-    ).all()
-    projections: list[OrganizationProfileContext] = []
-    for row in rows:
-        organization = db.get(Organization, row.id)
-        if organization is None:
-            continue
-        if user.role != Role.admin and (
-            organization.status != OrganizationStatus.active
-            or not can_access_organization(db, user, organization)
-        ):
-            continue
-
-        access_role = None
-        if organization.status == OrganizationStatus.active:
-            if is_organization_owner(user, organization):
-                access_role = "owner"
-            else:
-                membership_role = db.scalar(
-                    select(OrganizationMember.role).where(
-                        OrganizationMember.organization_id == organization.id,
-                        OrganizationMember.user_id == user.id,
-                        OrganizationMember.status == OrganizationMemberStatus.active,
-                    )
-                )
-                if membership_role is not None:
-                    access_role = membership_role.value
-        projections.append(
-            OrganizationProfileContext(
-                name=row.name,
-                slug=row.slug,
-                access_role=access_role,
-            )
-        )
-
-    _verify_explicit_ids(requested_ids, len(projections))
-    return projections
+def _fit(context: dict) -> None:
+    """Shorten the biggest lists, last items first, until the context fits. `total` stays true."""
+    while len(serialize_ai_context(context).encode()) > MAX_CONTEXT_BYTES:
+        sections = [s for s in _sections(context) if s["items"]]
+        if not sections:
+            return  # nothing left to cut: names, rules and counts alone are well under the limit
+        biggest = max(sections, key=lambda s: len(serialize_ai_context(s)))
+        biggest["items"].pop()
+        biggest["shown"] = len(biggest["items"])
 
 
-def serialize_ai_context(context: AIContextBundle) -> str:
-    serialized = json.dumps(
-        context.model_dump(mode="json", exclude_defaults=True),
-        ensure_ascii=True,
-        separators=(",", ":"),
-    )
-    if len(serialized.encode("utf-8")) > MAX_CONTEXT_BYTES:
-        raise AIContextSizeLimitError()
-    return serialized
-
-
-def build_ai_context(
-    db: Session,
-    user: User,
-    selection: AIContextSelection,
-) -> AIContextBundle:
-    categories = set(selection.categories)
-    context = AIContextBundle()
-
-    if AIContextCategory.public_tournaments in categories:
-        context.public_tournaments = _public_tournaments(
-            db,
-            selection.public_tournament_ids,
-        )
-    if AIContextCategory.owned_tournaments in categories:
-        context.owned_tournaments = _owned_tournaments(
-            db,
-            user,
-            selection.owned_tournament_ids,
-        )
-    if AIContextCategory.registration_management in categories:
-        context.registration_management = _registration_management(
-            db,
-            user,
-            selection.registration_tournament_ids,
-        )
-    if AIContextCategory.assigned_scorer_matches in categories:
-        context.assigned_scorer_matches = _assigned_matches(
-            db,
-            user,
-            selection.assigned_match_ids,
-        )
-    if AIContextCategory.organization_profiles in categories:
-        context.organization_profiles = _organization_profiles(
-            db,
-            user,
-            selection.organization_ids,
-        )
-
-    serialize_ai_context(context)
+def build_ai_context(db: Session, user: User, selection: AIContextSelection) -> dict:
+    """Everything the caller selected and may see. Empty when nothing was selected."""
+    if selection.is_empty():
+        return {}
+    context: dict = {"now_utc": utcnow().strftime("%Y-%m-%d %H:%M")}
+    if selection.tournament_id is not None:
+        context["tournament"] = _tournament_details(db, user, selection.tournament_id)
+    if AIContextCategory.public_tournaments in selection.categories:
+        context["public_tournaments"] = _tournaments(
+            db, Tournament.status != TournamentStatus.draft, Tournament.hidden_at.is_(None))
+    if AIContextCategory.owned_tournaments in selection.categories:
+        context["my_tournaments"] = _tournaments(db, Tournament.organizer_id == user.id, pending=True)
+    if AIContextCategory.assigned_scorer_matches in selection.categories:
+        context["my_assigned_matches"] = _assigned_matches(db, user)
+    _fit(context)
     return context

@@ -49,7 +49,7 @@ function NewChannelForm() {
         <div className="flex flex-col gap-6 lg:col-span-5">
           <Tag>New broadcast</Tag>
           <h1 className="display text-7xl md:text-9xl">
-            Go <span className="text-primary">live</span>
+            Go <span className="text-primary-ink">live</span>
           </h1>
           <p className="max-w-md text-pretty leading-relaxed opacity-80">
             A channel is a permanent stage for a match or a whole tournament. Stream to it from this browser (camera or
@@ -62,7 +62,7 @@ function NewChannelForm() {
               <div className="absolute left-4 top-4 flex font-mono text-sm font-bold uppercase">
                 <span className="bg-primary px-3 py-2 text-primary-foreground">0′</span>
                 <span className="flex items-center gap-3 bg-foreground px-4 py-2 text-background">
-                  {home || 'Home'} <span className="text-primary">0-0</span> {away || 'Away'}
+                  {home || 'Home'} <span className="text-primary-ink">0-0</span> {away || 'Away'}
                 </span>
               </div>
             ) : null}

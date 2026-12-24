@@ -45,6 +45,8 @@ def media_auth(req: MediaAuthRequest, db: Session = Depends(get_db)):
         return ALLOW  # public viewing
 
     if req.action == "publish":
+        if ch.stopped_at is not None:
+            return deny()  # stopped from the studio or on confirming the match's result
         key = presented_key(req)
         if key and secrets.compare_digest(key.encode(), ch.stream_key.encode()):
             ch.last_live_at = utcnow()

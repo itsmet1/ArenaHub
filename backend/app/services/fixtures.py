@@ -36,22 +36,35 @@ def knockout_round_name(matches_in_round: int) -> str:
 
 def generate_knockout(db: Session, tournament: Tournament, teams: list[Team]) -> list[Match]:
     size = 2 ** math.ceil(math.log2(len(teams)))
-    num_rounds = int(math.log2(size))
-    order = seeding_order(size)
     # teams[0] is seed 1, teams[1] is seed 2, ...
-    slot_teams = [teams[s - 1] if s <= len(teams) else None for s in order]
+    slots = [teams[s - 1] if s <= len(teams) else None for s in seeding_order(size)]
+    return build_bracket(db, tournament, slots)
 
+
+Entrant = Team | str | None  # a team, a slot filled later ("A1" = Group A winner), or nobody (bye)
+
+
+def build_bracket(db: Session, tournament: Tournament, slots: list[Entrant], first_round: int = 1) -> list[Match]:
+    """Create every round up front; slots are the first round's entrants, two per match."""
+    size = len(slots)
+    num_rounds = int(math.log2(size))
     rounds: list[list[Match]] = []
-    for r in range(1, num_rounds + 1):
-        count = size // (2**r)
+    for r in range(num_rounds):
+        count = size // (2 ** (r + 1))
         name = knockout_round_name(count)
         round_matches = []
         for p in range(count):
-            m = Match(tournament=tournament, round=r, round_name=name, position=p)
-            if r == 1:
-                home, away = slot_teams[2 * p], slot_teams[2 * p + 1]
-                m.home_team_id = home.id if home else None
-                m.away_team_id = away.id if away else None
+            m = Match(tournament=tournament, round=first_round + r, round_name=name, position=p)
+            if r == 0:
+                home, away = slots[2 * p], slots[2 * p + 1]
+                if isinstance(home, Team):
+                    m.home_team_id = home.id
+                else:
+                    m.home_from = home
+                if isinstance(away, Team):
+                    m.away_team_id = away.id
+                else:
+                    m.away_from = away
             db.add(m)
             round_matches.append(m)
         rounds.append(round_matches)
@@ -63,13 +76,22 @@ def generate_knockout(db: Session, tournament: Tournament, teams: list[Team]) ->
             m.next_match_id = rounds[r + 1][p // 2].id
             m.next_slot = "home" if p % 2 == 0 else "away"
 
-    # Byes: the lone team wins automatically and moves on
-    for m in rounds[0]:
-        if m.home_team_id is None or m.away_team_id is None:
+    # Byes: the lone entrant goes straight through. A known team moves on now; a slot still to be
+    # filled ("A1") is carried into the next match, and moves on when the groups finish.
+    for p, m in enumerate(rounds[0]):
+        if slots[2 * p] is None or slots[2 * p + 1] is None:
             m.is_bye = True
             m.status = MatchStatus.completed
             m.winner_team_id = m.home_team_id or m.away_team_id
-            _move_winner_forward(db, m)
+            if m.winner_team_id:
+                _move_winner_forward(db, m)
+            elif m.next_match_id is not None:
+                code = m.home_from or m.away_from
+                nxt = rounds[1][p // 2]
+                if m.next_slot == "home":
+                    nxt.home_from = code
+                else:
+                    nxt.away_from = code
 
     return [m for rnd in rounds for m in rnd]
 
@@ -141,10 +163,46 @@ def generate_fixtures(
         random.shuffle(teams)
     if tournament.format == TournamentFormat.knockout:
         return generate_knockout(db, tournament, teams)
+    if tournament.format == TournamentFormat.groups:
+        from .groups import generate_groups
+
+        return generate_groups(db, tournament, teams, double)
     return generate_league(db, tournament, teams, double)
 
 
 # ---------- Results ----------
+def is_knockout_match(match: Match) -> bool:
+    """A match that needs a winner: any knockout match, including the knockout after groups."""
+    fmt = match.tournament.format
+    return fmt == TournamentFormat.knockout or (fmt == TournamentFormat.groups and match.group_label is None)
+
+
+def after_table_result(db: Session, match: Match) -> None:
+    """A league or group match was completed (or corrected): finish the league / fill the knockout."""
+    if match.tournament.format == TournamentFormat.groups:
+        from .groups import fill_knockout_if_ready
+
+        fill_knockout_if_ready(db, match.tournament)
+    else:
+        finish_league_if_done(db, match.tournament)
+
+
+def check_result_can_change(db: Session, match: Match) -> None:
+    """Refuse to change a result that later matches already depend on."""
+    if match.status != MatchStatus.completed:
+        return
+    if is_knockout_match(match):
+        if match.next_match_id:
+            nxt = db.get(Match, match.next_match_id)
+            if nxt.status != MatchStatus.scheduled:
+                raise HTTPException(409, "The next round match has already started; can't change this result")
+    elif match.tournament.format == TournamentFormat.groups:
+        from .groups import knockout_started
+
+        if knockout_started(match.tournament):
+            raise HTTPException(409, "The knockout has started; group results can't change any more")
+
+
 def record_result(
     db: Session,
     match: Match,
@@ -158,11 +216,8 @@ def record_result(
     if match.home_team_id is None or match.away_team_id is None:
         raise HTTPException(400, "Both teams must be known before entering a result")
 
-    is_knockout = tournament.format == TournamentFormat.knockout
-    if is_knockout and match.status == MatchStatus.completed and match.next_match_id:
-        nxt = db.get(Match, match.next_match_id)
-        if nxt.status == MatchStatus.completed:
-            raise HTTPException(409, "The next round match is already played; can't change this result")
+    is_knockout = is_knockout_match(match)
+    check_result_can_change(db, match)
 
     if home_score > away_score:
         winner = match.home_team_id
@@ -179,6 +234,7 @@ def record_result(
     match.away_score = away_score
     match.winner_team_id = winner
     match.status = MatchStatus.completed
+    match.no_result = False
 
     if is_knockout:
         if match.next_match_id:
@@ -187,10 +243,15 @@ def record_result(
             tournament.champion_team_id = winner
             tournament.status = TournamentStatus.completed
     else:
-        db.flush()
-        if all(m.status == MatchStatus.completed for m in tournament.matches):
-            from .standings import compute_standings
+        after_table_result(db, match)
 
-            table = compute_standings(tournament).table
-            tournament.champion_team_id = table[0].team_id if table else None
-            tournament.status = TournamentStatus.completed
+
+def finish_league_if_done(db: Session, tournament: Tournament) -> None:
+    """When the last league match is completed, the table's leader becomes the champion."""
+    db.flush()
+    if all(m.status == MatchStatus.completed for m in tournament.matches):
+        from .standings import compute_standings
+
+        table = compute_standings(tournament).table
+        tournament.champion_team_id = table[0].team_id if table else None
+        tournament.status = TournamentStatus.completed

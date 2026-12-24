@@ -3,10 +3,10 @@ import json
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.config import Settings
 from app.services.ai import (
-    AIProviderConfigurationError,
     AIProviderConnectionError,
     AIProviderDisabledError,
     AIProviderHTTPError,
@@ -71,7 +71,16 @@ def test_ollama_chat_builds_messages_and_parses_response():
             {"role": "user", "content": "Hi."},
         ],
         "stream": False,
+        "think": False,
+        "options": {"num_ctx": 8192, "num_predict": 700, "temperature": 0.2},
     }
+
+
+def test_reasoning_is_removed_from_the_answer():
+    provider = provider_for(lambda _: httpx.Response(200, json={
+        "model": "qwen3:8b", "message": {"role": "assistant", "content": "<think>\nhmm\n</think>\n\nAlpha leads."}}))
+    response = asyncio.run(provider.chat(ChatRequest(messages=[ChatMessage(role="user", content="Hi.")])))
+    assert response.content == "Alpha leads."
 
 
 def test_ollama_connection_failure_is_normalized():
@@ -117,6 +126,7 @@ def test_ollama_http_error_does_not_expose_response_body():
     [
         b"not-json",
         b'{"model":"qwen3:8b","message":{"role":"user","content":"unexpected"}}',
+        b'{"model":"qwen3:8b","message":{"role":"assistant","content":"  "}}',
     ],
 )
 def test_ollama_malformed_response_is_rejected(response_body):
@@ -139,8 +149,6 @@ def test_factory_rejects_ai_disabled_by_default(monkeypatch):
         create_ai_provider(settings)
 
 
-def test_factory_rejects_unsupported_provider():
-    settings = Settings(_env_file=None, ai_enabled=True, ai_provider="unknown")
-
-    with pytest.raises(AIProviderConfigurationError):
-        create_ai_provider(settings)
+def test_unsupported_provider_is_refused_at_startup():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ai_enabled=True, ai_provider="unknown")

@@ -25,7 +25,7 @@ export function Nav() {
         <ul className="hidden items-center gap-6 font-mono text-xs uppercase tracking-widest md:flex">
           {links.map((l) => (
             <li key={l.href}>
-              <a href={l.href} className="transition-colors hover:text-primary">
+              <a href={l.href} className="transition-colors hover:text-primary-ink">
                 {l.label}
               </a>
             </li>
@@ -34,7 +34,7 @@ export function Nav() {
         <div className="flex items-center gap-4">
           <Link
             to="/tournaments"
-            className="font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary"
+            className="font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary-ink"
           >
             Tournaments
           </Link>

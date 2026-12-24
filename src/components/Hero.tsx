@@ -20,7 +20,7 @@ function Letter({ char, pointerX, accent }: { char: string; pointerX: MotionValu
     <motion.span
       ref={ref}
       aria-hidden
-      className={accent ? 'inline-block text-primary' : 'inline-block'}
+      className={accent ? 'inline-block text-primary-ink' : 'inline-block'}
       style={{ fontVariationSettings: settings, y: lift }}
     >
       {char}
@@ -83,14 +83,14 @@ export function Hero() {
           <span
             onPointerMove={onMove}
             onPointerLeave={onLeave}
-            className="display inline-block max-w-full whitespace-nowrap text-[17vw] leading-[0.8] md:text-[15.5vw]"
+            className="display inline-block max-w-full whitespace-nowrap text-[13vw] leading-[0.8] sm:text-[14vw] md:text-[15.5vw]"
           >
             {word.map((c, i) => (
               <Letter key={i} char={c} pointerX={pointerX} accent={i >= 5} />
             ))}
           </span>
           <svg
-            className="pointer-events-none absolute -bottom-4 left-0 h-10 w-full text-primary md:h-16"
+            className="pointer-events-none absolute -bottom-4 left-0 h-10 w-full text-primary-ink md:h-16"
             viewBox="0 0 1000 60"
             preserveAspectRatio="none"
             aria-hidden

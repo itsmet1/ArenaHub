@@ -1,7 +1,7 @@
 # ArenaHub media server (MediaMTX https://github.com/bluenviron/mediamtx, keys match v1.22 defaults)
 #
 #   Ingest  : RTMP :1935 (OBS, vMix, phones) · SRT :8890 · WebRTC/WHIP :8889 (browser studio)
-#   Playback: WebRTC/WHEP :8889 (sub-second) · Low-latency HLS :8888 (fallback, keeps AAC audio)
+#   Playback: WebRTC/WHEP :8889 (sub-second) · HLS :8888 (fallback, keeps AAC audio)
 #   Replays : fMP4 recordings served by the playback server :9996
 #
 # Every publish / read is authorised by the ArenaHub API (POST /api/v1/media/auth).
@@ -37,9 +37,11 @@ srtAddress: :8890
 hls: true
 hlsAddress: :8888
 hlsAllowOrigins: ["*"]
-hlsVariant: lowLatency
+# Standard fMP4 HLS: plays everywhere, including iPhone Safari over plain http. Low-Latency HLS
+# needs TLS on iOS and steady frame timing (phones and browsers vary, which breaks iOS clients).
+# Low latency comes from WebRTC instead; HLS is the compatible fallback (~3-5 s).
+hlsVariant: fmp4
 hlsSegmentDuration: 1s
-hlsPartDuration: 200ms
 
 webrtc: true
 webrtcAddress: :8889

@@ -77,7 +77,7 @@ export function LiveMatch() {
             <span className="flex items-center bg-primary px-3 text-primary-foreground">{minute}&prime;</span>
             <span className="flex items-center gap-3 bg-foreground px-4 py-2 uppercase text-background">
               {TEAM.home}
-              <span className="flex text-xl text-primary md:text-2xl" aria-live="polite" aria-label={`Score ${score.home} to ${score.away}`}>
+              <span className="flex text-xl text-primary-ink md:text-2xl" aria-live="polite" aria-label={`Score ${score.home} to ${score.away}`}>
                 <ScoreDigit value={score.home} />
                 <span className="px-1">-</span>
                 <ScoreDigit value={score.away} />
@@ -120,7 +120,7 @@ export function LiveMatch() {
           <div className="flex flex-col gap-4 border-2 border-foreground p-5">
             <div className="flex items-center justify-between font-mono text-xs uppercase tracking-widest">
               <span>Scorer console</span>
-              <span className="text-primary">Assigned · QF 2</span>
+              <span className="text-primary-ink">Assigned · QF 2</span>
             </div>
             {(['home', 'away'] as Side[]).map((side) => (
               <div key={side} className="flex flex-col gap-2">
@@ -128,6 +128,7 @@ export function LiveMatch() {
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     onClick={() => push(side, 'goal')}
+                    aria-label={`Goal ${TEAM[side]}`}
                     className="flex items-center justify-center gap-2 bg-foreground py-3 font-mono text-xs font-bold uppercase text-background transition-colors hover:bg-primary hover:text-primary-foreground"
                   >
                     <Goal className="size-4" aria-hidden /> Goal
@@ -137,14 +138,14 @@ export function LiveMatch() {
                     aria-label={`Yellow card ${TEAM[side]}`}
                     className="flex items-center justify-center gap-2 border-2 border-foreground py-3 font-mono text-xs font-bold uppercase transition-colors hover:bg-foreground hover:text-background"
                   >
-                    <Square className="size-4 fill-current text-primary" aria-hidden /> YC
+                    <Square className="size-4 fill-current text-primary-ink" aria-hidden /> Yellow
                   </button>
                   <button
                     onClick={() => push(side, 'red')}
                     aria-label={`Red card ${TEAM[side]}`}
                     className="flex items-center justify-center gap-2 border-2 border-foreground py-3 font-mono text-xs font-bold uppercase transition-colors hover:bg-foreground hover:text-background"
                   >
-                    <Flag className="size-4" aria-hidden /> RC
+                    <Flag className="size-4" aria-hidden /> Red
                   </button>
                 </div>
               </div>
@@ -166,7 +167,7 @@ export function LiveMatch() {
                     className="flex items-center justify-between border-b border-background/15 px-2 py-2.5 font-mono text-sm"
                   >
                     <span className="flex items-center gap-3">
-                      <span className="w-8 text-primary">{e.minute}&prime;</span>
+                      <span className="w-8 text-primary-ink">{e.minute}&prime;</span>
                       <span className={cn(e.kind === 'goal' && 'font-bold')}>{KIND_LABEL[e.kind]}</span>
                     </span>
                     <span className="uppercase opacity-70">{TEAM[e.side]}</span>

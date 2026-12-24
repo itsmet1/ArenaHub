@@ -127,6 +127,37 @@ class MediaClient:
         except httpx.HTTPError:
             pass
 
+    # MediaMTX names each kind of publisher connection differently in its control API.
+    KICK_ENDPOINTS = {
+        "rtmpConn": "rtmpconns", "rtmpsConn": "rtmpsconns", "srtConn": "srtconns",
+        "webRTCSession": "webrtcsessions", "rtspSession": "rtspsessions", "rtspsSession": "rtspssessions",
+    }
+
+    async def kick_publisher(self, path: str) -> Optional[bool]:
+        """Disconnect whoever is publishing `path`. True: kicked; False: nobody was publishing;
+        None: the media server couldn't be reached (the stop still holds through the auth hook)."""
+        try:
+            async with self._client() as c:
+                r = await c.get(f"{self.api_url}/v3/paths/get/{quote(path, safe='/')}")
+                if r.status_code == 404:
+                    return False
+                if r.status_code != 200:
+                    log.warning("mediamtx paths/get %s -> %s", path, r.status_code)
+                    return None
+                source = r.json().get("source") or {}
+                kind = self.KICK_ENDPOINTS.get(source.get("type", ""))
+                if kind is None or not source.get("id"):
+                    return False
+                k = await c.post(f"{self.api_url}/v3/{kind}/kick/{quote(source['id'], safe='')}")
+        except httpx.HTTPError:
+            return None
+        if k.status_code == 404:  # it disconnected on its own meanwhile
+            return False
+        if k.status_code != 200:
+            log.warning("mediamtx kick %s -> %s", path, k.status_code)
+            return None
+        return True
+
     async def recordings(self, path: str) -> Optional[List[dict]]:
         """Recorded segments for a path: [{start, duration}], newest first. None if unreachable."""
         try:

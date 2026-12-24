@@ -2,6 +2,7 @@
 // Both use non-trickle ICE: gather candidates first, then exchange one offer/answer.
 
 const ICE_GATHER_TIMEOUT = 2500
+const SIGNALLING_TIMEOUT = 10_000
 
 function waitForIce(pc: RTCPeerConnection): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve()
@@ -17,15 +18,41 @@ function waitForIce(pc: RTCPeerConnection): Promise<void> {
   })
 }
 
+/**
+ * Where the session lives (for ending it). MediaMTX answers with a root-relative Location such as
+ * `/live/x/whep/<id>`; when it is reached through a path prefix (`/media/webrtc/live/x/whep` via the
+ * app's proxy) the prefix must be kept, or the DELETE would hit the app instead of MediaMTX.
+ */
+export function sessionUrl(location: string, endpoint: string): string {
+  const base = new URL(endpoint, globalThis.location?.href)
+  const resolved = new URL(location, base)
+  if (location.startsWith('/')) {
+    const parent = location.slice(0, location.lastIndexOf('/'))
+    if (parent && base.pathname !== parent && base.pathname.endsWith(parent)) {
+      resolved.pathname = base.pathname.slice(0, -parent.length) + location
+    }
+  }
+  return resolved.toString()
+}
+
 async function exchange(pc: RTCPeerConnection, url: string, headers: Record<string, string> = {}) {
   const offer = await pc.createOffer()
   await pc.setLocalDescription(offer)
   await waitForIce(pc)
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/sdp', ...headers },
-    body: pc.localDescription!.sdp,
-  })
+  // An unreachable media server (wrong address, server not running) would otherwise leave the
+  // request, and the page, waiting forever.
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/sdp', ...headers },
+      body: pc.localDescription!.sdp,
+      signal: AbortSignal.timeout(SIGNALLING_TIMEOUT),
+    })
+  } catch {
+    const host = new URL(url, globalThis.location?.href).host
+    throw new Error(`Can't reach the media server (${host}). Check that MediaMTX is running and reachable from this device.`)
+  }
   if (!res.ok) {
     const err = new Error(
       res.status === 401 ? 'Stream key rejected' : res.status === 404 ? 'Stream is not live' : `Media server error ${res.status}`,
@@ -36,7 +63,7 @@ async function exchange(pc: RTCPeerConnection, url: string, headers: Record<stri
   const answer = await res.text()
   await pc.setRemoteDescription({ type: 'answer', sdp: answer })
   const loc = res.headers.get('Location')
-  return loc ? new URL(loc, url).toString() : null
+  return loc ? sessionUrl(loc, url) : null
 }
 
 /**

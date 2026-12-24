@@ -6,13 +6,11 @@ from ..database import get_db
 from ..models import Notification, Player, Role, Team, TeamStatus, TournamentStatus, User
 from ..schemas import TeamIn, TeamOut, TeamReview
 from ..security import get_current_user, get_optional_user, require_roles
-from ..services.notifications import notify, notify_tournament_registration_managers
+from ..services.audit import audit
+from ..services.moderation import can_view
+from ..services.notifications import notify
 from ..services.team_members import build_players
-from .common import (
-    TournamentCapability,
-    has_tournament_permission,
-    require_tournament_permission,
-)
+from .common import is_owner, require_owner
 from .tournaments import validate_squad
 
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -169,14 +167,10 @@ def get_team(
     user: User | None = Depends(get_optional_user),
 ):
     team = get_team_or_404(db, team_id)
+    # Captains and members always see their own team; others only if its tournament is visible.
     can_see = (
-        team.status == TeamStatus.approved
-        or has_tournament_permission(
-            db,
-            user,
-            team.tournament,
-            TournamentCapability.view_management,
-        )
+        (team.status == TeamStatus.approved and (team.tournament is None or can_view(user, team.tournament)))
+        or is_owner(user, team.tournament)
         or (user and user.id == team.captain_id)
         or (
             user
@@ -237,13 +231,8 @@ def update_team(
                    f"{user.name} invited you to join {team.name}.",
                    f"/teams/invitations/{player.id}")
     if t is not None:
-        notify_tournament_registration_managers(
-            db,
-            t,
-            "team_updated",
-            f"{team.name} updated its registration for {t.name}.",
-            f"/tournaments/{t.id}",
-        )
+        notify(db, t.organizer_id, "team_updated", f"{team.name} updated its registration for {t.name}.",
+               f"/tournaments/{t.id}")
     db.commit()
     return team
 
@@ -259,12 +248,7 @@ def review_team(
     t = team.tournament
     if t is None:
         raise HTTPException(400, "Reusable teams cannot be reviewed")
-    require_tournament_permission(
-        db,
-        user,
-        t,
-        TournamentCapability.manage_registrations,
-    )
+    require_owner(user, t)
     if t.status not in (TournamentStatus.registration_open, TournamentStatus.registration_closed):
         raise HTTPException(400, "Teams can only be reviewed before fixtures are generated")
     if data.decision == "approved":
@@ -272,13 +256,19 @@ def review_team(
         if approved >= t.max_teams:
             raise HTTPException(400, "The tournament already has the maximum number of teams")
 
+    audit(db, user, "team.reviewed",
+          f"{team.name} in {t.name}: {team.status.value.replace('_', ' ')} → {data.decision.replace('_', ' ')}",
+          entity="team", entity_id=team.id, tournament=t,
+          before={"status": team.status, "note": team.review_note},
+          after={"status": data.decision, "note": data.note})
     team.status = TeamStatus(data.decision)
     team.review_note = data.note
     type_, template = REVIEW_MESSAGES[data.decision]
     message = template.format(team=team.name, tournament=t.name)
     if data.note:
         message += f" Note: {data.note}"
-    notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
+    if t.hidden_at is None:  # a hidden tournament sends nobody its news
+        notify(db, team.captain_id, type_, message, f"/tournaments/{t.id}")
     db.commit()
     return team
 
@@ -304,13 +294,8 @@ def withdraw_team(
         db.delete(team)
         db.commit()
         return
-    if team.captain_id != user.id and not has_tournament_permission(
-        db,
-        user,
-        t,
-        TournamentCapability.manage_registrations,
-    ):
-        raise HTTPException(403, "Only the captain or an authorized tournament manager can remove this team")
+    if team.captain_id != user.id and not is_owner(user, t):
+        raise HTTPException(403, "Only the captain or organizer can remove this team")
     if t.matches:
         raise HTTPException(400, "Fixtures exist; the team can't be removed now")
     db.delete(team)

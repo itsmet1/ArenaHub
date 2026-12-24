@@ -27,7 +27,8 @@ export function Workflow() {
           kicker="Seven steps take a tournament from an empty page to a stored result. The line draws as you scroll."
         />
 
-        <div ref={ref} className="relative">
+        {/* clip: cards slide in from the side, which must not make the page scroll sideways */}
+        <div ref={ref} className="relative overflow-x-clip">
           <svg
             className="absolute left-4 top-0 h-full w-6 md:left-1/2 md:-translate-x-1/2"
             viewBox="0 0 24 1000"
@@ -37,7 +38,7 @@ export function Workflow() {
             <path d="M12 0 L12 1000" stroke="currentColor" strokeOpacity="0.15" strokeWidth="2" fill="none" vectorEffect="non-scaling-stroke" />
             <motion.path
               d="M12 0 L12 1000"
-              className="text-primary"
+              className="text-primary-ink"
               stroke="currentColor"
               strokeWidth="6"
               fill="none"
@@ -68,7 +69,7 @@ export function Workflow() {
                       )}
                       aria-hidden
                     />
-                    <span className="font-mono text-xs uppercase tracking-widest text-primary">{s.who}</span>
+                    <span className="font-mono text-xs uppercase tracking-widest text-primary-ink">{s.who}</span>
                     <h3 className="display text-4xl md:text-5xl">{s.what}</h3>
                     <p className="leading-relaxed opacity-75">{s.detail}</p>
                   </motion.div>

@@ -1,5 +1,4 @@
 import os
-import threading
 
 os.environ["ARENAHUB_ENV"] = "test"
 os.environ["ARENAHUB_DATABASE_URL"] = "sqlite://"
@@ -16,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import get_settings
 from app.database import Base, get_db
 from app.main import app
-from app.routers import ai as ai_router
+from app.services.rate_limit import ai_questions_per_user
 
 
 test_engine = create_engine(
@@ -59,17 +58,12 @@ def require_local_ollama():
 
 
 @pytest.fixture(autouse=True)
-def isolate_database_and_controls(monkeypatch):
+def isolate_database_and_controls():
     Base.metadata.drop_all(bind=test_engine)
     Base.metadata.create_all(bind=test_engine)
     original_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_db] = override_get_db
-    monkeypatch.setattr(ai_router, "_rate_limiter", ai_router.ProcessLocalRateLimiter())
-    monkeypatch.setattr(
-        ai_router,
-        "_provider_slots",
-        threading.BoundedSemaphore(ai_router.MAX_CONCURRENT_PROVIDER_REQUESTS),
-    )
+    ai_questions_per_user.reset()
     yield
     app.dependency_overrides.clear()
     app.dependency_overrides.update(original_overrides)

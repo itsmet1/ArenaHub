@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { ErrorBar, LiveBadge, Page, SPORT_IMAGE, Tag, ViewerBadge, timeAgo, usePoll, useNow } from '@/app/ui'
 
 export function LiveHub() {
-  const { data, error } = usePoll(api.listChannels, 5000)
+  const { data, error } = usePoll(api.listChannels, 5000, [], ['channels'])
   const now = useNow(30000)
   const channels = data ?? []
   const liveCount = channels.filter((c) => c.status.live).length
@@ -32,7 +32,7 @@ export function LiveHub() {
                 animate={{ y: 0 }}
                 transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
               >
-                On <span className="text-primary">Air</span>
+                On <span className="text-primary-ink">Air</span>
               </motion.span>
             </h1>
             <div className="flex max-w-sm flex-col gap-5">
@@ -113,7 +113,7 @@ function ChannelCard({ c, now }: { c: Channel; now: number }) {
         {sb.home_team && sb.away_team ? (
           <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-foreground/85 px-3 py-2 font-mono text-sm font-bold uppercase text-background">
             <span className="truncate">{sb.home_team}</span>
-            <span className="px-2 text-primary">
+            <span className="px-2 text-primary-ink">
               {sb.home_score}–{sb.away_score}
             </span>
             <span className="truncate text-right">{sb.away_team}</span>

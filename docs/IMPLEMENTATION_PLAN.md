@@ -8,16 +8,29 @@ It is derived from the landing page content (Roles, Workflow, Bracket, Matchday,
 
 ---
 
-## 0. Where we are today
+## 0. Where we are today (updated December 2026)
+
+All six sprints are done and version 1.0.0 is released ([`CHANGELOG.md`](../CHANGELOG.md)). Sprint 6 hardened it (security, permission tests, a load test, accessibility) and added the deployment kit and the final documentation. The final demo runs from a laptop ([`DEMO.md`](DEMO.md)), because there's no server or domain. The deployment kit is ready for when there is. The stretch goal, a read-only AI helper, was added after 1.0.0.
+How to run everything: [`README.md`](../README.md).
 
 | Area | Status |
 |---|---|
-| Landing page (React 19 + Vite 8 + Tailwind 4 + Motion) | ✅ Done, all data hardcoded |
-| `Stack.tsx`, `Roadmap.tsx` | Written but not mounted in `App.tsx` |
-| Routing, auth, API client | ❌ None |
-| Backend (FastAPI), DB (PostgreSQL), Redis, WebSockets | ❌ None |
-| Role dashboards | ❌ None |
-| Tests, CI, deployment | ❌ None |
+| Landing page (React 19 + Vite 8 + Tailwind 4 + Motion) | ✅ Done |
+| Routing, auth (15-min access token + rotating refresh cookie, password reset, login rate limits), API client | ✅ Done |
+| Backend (FastAPI, SQLAlchemy, Alembic; SQLite or PostgreSQL) | ✅ Done |
+| Tournaments, reusable teams & invitations, registration review, fixtures (knockout, league), results, standings | ✅ Done |
+| Notifications and page updates pushed over WebSockets (`/api/v1/ws`) | ✅ Done (in-process hub; Redis only needed for several API servers) |
+| Native streaming (MediaMTX), streams linked to fixtures, HTTPS dev mode for phone cameras | ✅ Done |
+| Role pages: organizer, captain, player, scorer, admin users | ✅ Done |
+| Tests: pytest (SQLite + PostgreSQL), Playwright e2e, GitHub Actions CI | ✅ Done |
+| Live scoring events (goals, cards, timeline), scorer console with offline queue, match page, overlay driven by events, confirm & stop stream, tournament stats | ✅ Done (Sprint 4) |
+| Cricket: overs per innings, scorecard results, net run rate table, live ball-by-ball scoring, overlay | ✅ Done (Sprint 5) |
+| Groups + knockout: snake draw, group tables, bracket filled from the groups | ✅ Done (Sprint 5) |
+| Follow tournaments: Follow button, Following page, followers told of fixtures, live matches, results and the champion | ✅ Done (Sprint 5) |
+| Tournament moderation (hide / unhide with a reason) & audit log (admin page, organizer History) | ✅ Done (Sprint 5) |
+| Hardening: security pass, permission matrix, load test, accessibility and phone QA | ✅ Done (Sprint 6) |
+| Deployment kit: Docker Compose, automatic HTTPS, smoke test in CI ([`deploy/README.md`](../deploy/README.md)) | ✅ Done (Sprint 6); not hosted: the demo runs from a laptop ([`DEMO.md`](DEMO.md)) |
+| Docs: [user guide](USER_GUIDE.md), [API overview](api/README.md) + [OpenAPI](api/openapi.json), [report and presentation outline](REPORT_OUTLINE.md), [changelog](../CHANGELOG.md) | ✅ Done (Sprint 6) |
 
 ---
 
@@ -47,7 +60,7 @@ Sport logic is isolated behind a **sport rules module** so new sports are plug-i
 Player tracking, ball tracking, automatic highlights, video analytics, self-hosted video, payments.
 
 ### 1.4 Stretch (only if MVP is done)
-AI helper (read-only Q&A, match recaps, social captions, announcement drafts), email notifications, cricket ball-by-ball, public tournament discovery/search, CSV export.
+AI helper (read-only Q&A, match recaps, social captions, announcement drafts), email notifications, cricket ball-by-ball (done in Sprint 5), public tournament discovery/search, CSV export.
 
 ---
 
@@ -134,7 +147,7 @@ ArenaHub/
 |---|:-:|:-:|:-:|:-:|:-:|
 | Approve organizer accounts | ✅ | | | | |
 | Manage all users / platform settings | ✅ | | | | |
-| Moderate (hide/archive) any tournament | ✅ | | | | |
+| Moderate (hide/unhide; built without archive) any tournament | ✅ | | | | |
 | Create tournament | | ✅* | | | |
 | Edit own tournament, open/close registration | ✅ | ✅ own | | | |
 | Approve / reject teams | ✅ | ✅ own | | | |
@@ -216,6 +229,13 @@ Notes
 - `standings` is recomputed from confirmed matches (cheap at our scale; deterministic and testable).
 - Optimistic locking via `matches.version` prevents two scorers clobbering each other.
 
+> **As built (moderation and audit).** `audit_log(id, actor_id, action, entity, entity_id, tournament_id,
+> summary, before, after, created_at)`: JSONB on PostgreSQL, JSON on SQLite; written in the same
+> transaction as each change; live events are not copied (they stay in `match_events`). Hiding is three
+> columns on `tournaments` (`hidden_at`, `hidden_by_id`, `hidden_reason`), not a status: a hidden
+> tournament is seen only by its organizer and admins, its scorers lose access, and it sends no notices.
+> There is no "archive" state.
+
 ---
 
 ## 5. Core business logic
@@ -252,9 +272,26 @@ draft → registration_open → registration_closed → in_progress → complete
 2. Top K per group advance; cross-pairing (A1 vs B2, B1 vs A2).
 3. Knockout stage matches are created with empty slots and filled when groups finish.
 
+> **As built.** Format `groups` with `group_count` and `advance_per_group` on the tournament (no separate
+> `stages` table: a match's `group_label` is NULL in the knockout, and `home_from`/`away_from` hold slot codes
+> like "A1"). Snake draw in registration order or shuffled; byes go to group winners in group order (the
+> bracket is drawn before anyone knows which winner is "best"). Same-group teams never meet in the first
+> knockout round; with two going through, only in the final. Group results can be corrected until a
+> knockout match starts. Code: `services/groups.py`.
+
 **Scheduling helper**: given start date, match duration, daily window and venues, assign `scheduled_at`/`venue` greedily ensuring no team plays twice in overlapping slots. Organizer can drag-reschedule afterwards (fires `time_changed` notifications).
 
 ### 5.4 Live scoring (`services/scoring.py` + `sports/*`)
+
+> **As built (Sprint 4).** `services/sports.py` holds one `SportRules` table per sport (football/eFootball,
+> esports maps, basketball 1/2/3, generic points, cricket one event per ball: run, wide, no-ball, bye, wicket;
+> innings checks are in `services/cricket.py`). `services/scoring.py`
+> locks the match row (`SELECT … FOR UPDATE` on PostgreSQL), checks `If-Match` against `matches.version`,
+> appends the event (`seq` = last + 1, repeat `client_id` = no-op), recomputes the score from non-voided events
+> and bumps `version`. Undo sets `voided_at`. Statuses are `scheduled → live → finished → completed`;
+> only `completed` (confirmed by the organizer) feeds the bracket, standings and champion. After commit the
+> WebSocket hub sends `changed` on `match:<id>`, `tournament:<id>` and linked `channel:<slug>` topics; clients
+> refetch `GET /matches/{id}`. The plan below is the original design.
 `SportRules` interface:
 ```python
 class SportRules(Protocol):
@@ -285,18 +322,26 @@ Points: W=3, D=1, L=0 (configurable). Sort by:
 
 Esports: map wins / round difference instead of goals. Cricket: points then **net run rate**.
 
+> **As built (cricket).** League tables sort by points, goal difference, goals scored, name (no head-to-head
+> or cards yet). Cricket sorts by points, exact NRR, wins, name: `services/nrr.py` counts overs in balls, a side
+> bowled out counts its full quota, no-result matches score `points_draw` and are left out of NRR. Defaults
+> are win 2, tie/no result 1, loss 0. A knockout tie is decided by the super-over winner the organizer picks;
+> no result is only allowed in leagues; there is no DLS.
+
 Stats (as shown on landing): most wins, best attack, best defence, top scorers (from `goal` events with `player_id`), cards.
 
 ### 5.6 Streaming (native, self-hosted) — **implemented**
 ArenaHub streams video itself through **MediaMTX** (`media/mediamtx.yml`). See `backend/README.md`.
 - **Ingest**: browser studio (WebRTC/WHIP, camera or screen, hot-swap while live), OBS via RTMP, WHIP (OBS 30+) or SRT.
 - **Auth**: MediaMTX calls `POST /api/v1/media/auth` for every publish/read; publishing needs the channel's stream key (rotatable).
-- **Playback**: WebRTC/WHEP (< 1 s) by default; automatic fallback to LL-HLS (hls.js / native Safari) on failure or when the stream carries AAC audio.
+- **Playback**: WebRTC/WHEP (< 1 s) by default; automatic fallback to HLS (fMP4, hls.js / native Safari, ~3–5 s) on failure or when the stream carries AAC audio.
 - **Overlay**: scoreboard (teams, score, clock/period) driven from the studio, drawn on the player.
 - **Replays**: per-channel recording toggle → fMP4 segments, listed and played from the watch page (kept 7 days).
 - **Status**: live flag, uptime, viewer count and codecs read from the MediaMTX control API.
 - **Done**: channels are owned by user accounts (organizer/scorer/admin create; owner or admin manages).
-- **Next**: bind channels to `matches` (scorer events drive the overlay over WebSockets instead of polling), TURN server + TLS for production, thumbnails.
+- **Done**: channels can be linked to a fixture (overlay shows its teams and, once confirmed, the official result; fixtures link to their streams); status and overlay changes are pushed over WebSockets; same-origin media URLs (`/media/...`) with an HTTPS dev mode; production nginx + MediaMTX (TLS, TURN) examples in `deploy/`.
+- **Done**: scorer events drive the overlay live (score, period, running clock); the organizer can stop a stream (kicks the publisher, blocks re-publishing until resumed), also when confirming a result.
+- **Next**: thumbnails.
 
 ### 5.7 Notifications
 - Created by services on domain events (team status, fixture published, reschedule, result confirmed, scorer assigned, organizer approved).
@@ -304,10 +349,19 @@ ArenaHub streams video itself through **MediaMTX** (`media/mediamtx.yml`). See `
 - Bell dropdown with unread count, mark-as-read, filter by type (matches the Signals section).
 - Users can "follow" a tournament to receive its result notifications (`follows(user_id, tournament_id)`).
 
-### 5.8 AI helper (stretch)
-- Read-only: answers questions using ArenaHub data (rules text, fixtures, results) passed as context; produces recaps, summaries, captions, announcement drafts.
-- **Never** gets write tools for scores. A "change score" request returns a drafted correction request for an organizer to confirm (as shown on the landing page).
-- Backend endpoint `POST /tournaments/{id}/assistant`, rate-limited, LLM API key server-side only.
+> **As built (follows).** Table `tournament_follows(user_id, tournament_id, created_at)`, keyed by the pair.
+> `PUT`/`DELETE /tournaments/{id}/follow` (both safe to repeat; drafts can't be followed),
+> `GET /tournaments?following=true`, and `followers` / `following` on every tournament. Followers get
+> `fixture_published`, `time_changed`, `match_live` (new), `result_available`, `knockout_draw` (one summary)
+> and `champion` (new; also sent to every team's captain). A captain who follows gets one copy of each.
+> No email yet. The frontend has a Follow button in the tournament header and a `/following` page
+> (status, then the live match, the next match or the champion).
+
+### 5.8 AI helper (stretch) ✅
+- Read-only: answers questions using ArenaHub data (rules, tables, results, fixtures) sent along as context; writes recaps, captions and announcement drafts. Setup and design: [`backend/README.md`](../backend/README.md#ai-assistant).
+- **Never** gets write tools: the model only receives and returns text. Asked to change a score, it says that the organizer or scorer must do it.
+- `POST /ai/chat` (signed in, 10 questions a minute) and `GET /ai/status`. Runs on a local model through Ollama, so there is no API key and no data leaves the server. Off by default.
+- Each question stands alone (no conversation memory).
 
 ---
 
@@ -329,8 +383,8 @@ Base: `/api/v1`. JSON. Errors: `{ "detail": str, "code": str }`. Pagination: `?p
 | GET | `/admin/users` · PATCH `/admin/users/{id}` | admin |
 |---|---|---|
 | GET | `/admin/organizer-requests` · POST `/admin/organizer-requests/{id}/approve\|reject` | admin |
-| GET | `/admin/tournaments` · POST `/admin/tournaments/{id}/archive` | admin |
-| GET | `/admin/audit-log` | admin |
+| GET | `/admin/tournaments` · POST `/admin/tournaments/{id}/hide` · `/unhide` (built instead of archive) | admin |
+| GET | `/admin/audit-log` · `/tournaments/{id}/audit-log` (its organizer) | admin |
 
 **Tournaments**
 | GET | `/tournaments` (filters: sport, status, q) | public |
@@ -339,7 +393,7 @@ Base: `/api/v1`. JSON. Errors: `{ "detail": str, "code": str }`. Pagination: `?p
 | GET | `/tournaments/{slug}` | public (if `is_public`) |
 | PATCH / DELETE | `/tournaments/{id}` | owner (delete only in draft) |
 | POST | `/tournaments/{id}/status` (open/close registration, start, complete) | owner |
-| POST/DELETE | `/tournaments/{id}/follow` | auth |
+| PUT/DELETE | `/tournaments/{id}/follow` (built as PUT, safe to repeat) | auth |
 
 **Teams**
 | GET | `/tournaments/{id}/teams` | public (approved only) / owner (all) |
@@ -391,9 +445,11 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 /t/:slug/bracket                    Bracket view
 /t/:slug/standings                  Table + stats
 /t/:slug/register                   Team registration (captain)
-/m/:matchId                         Match page: live scoreboard + stream + timeline
+/matches/:id                        Match page: live scoreboard + stream + timeline (built)
+/scorer/matches/:id                 Scorer console (built; the plan below said /dashboard/scoring/:matchId)
 
 /dashboard                          Redirects to role-appropriate home
+/following                          Followed tournaments (built; instead of a section on /dashboard/me)
 /dashboard/me                       My teams, my matches, followed tournaments
 /dashboard/teams/:id                Captain: squad, status, upcoming fixtures
 /dashboard/scoring                  Scorer: assigned matches
@@ -401,6 +457,7 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 /dashboard/organizer                Organizer: my tournaments
 /dashboard/organizer/new            Create tournament wizard
 /dashboard/organizer/:id            Manage: overview | teams | fixtures | matches | scorers | streams | settings
+/admin/users, /admin/tournaments, /admin/audit   Admin tabs (built; no organizer requests: admins set roles)
 /dashboard/admin                    Admin: users | organizer requests | tournaments | audit log
 /notifications
 ```
@@ -432,7 +489,7 @@ Types: generate TypeScript types from FastAPI's OpenAPI schema (`openapi-typescr
 |---|---|
 | Latency | Score event → viewer screen < 1 s (p95) |
 | Concurrency | ≥ 1,000 concurrent viewers per match on a single small VM (Redis fan-out allows horizontal scale) |
-| Security | Argon2 hashing, JWT short-lived, refresh rotation, CORS allow-list, rate limit auth & event endpoints, input validation via Pydantic, SQL via ORM only, stream keys checked by the media auth hook and rotatable, MediaMTX control API bound to localhost |
+| Security | Argon2 hashing, JWT short-lived, refresh rotation, CORS allow-list, rate limit auth & all writes (bigger budget for live scoring), security headers + CSP, 1 MB body cap, input validation via Pydantic, SQL via ORM only, stream keys checked by the media auth hook and rotatable, MediaMTX control API bound to localhost |
 | Integrity | Append-only events, audit log, optimistic locking, organizer confirmation of results |
 | Privacy | Student IDs visible only to organizer/admin; public pages show names only |
 | Reliability | Scorer console queues events offline and replays in order |
@@ -461,6 +518,7 @@ Coverage goal: ≥ 80 % on `services/` and `sports/`.
 - **Local**: `docker compose up` (postgres, redis, api with reload); `pnpm dev` for web. Seed script creates demo org, users for each role, and the "Campus Cup" tournament from the landing page.
 - **Config**: `.env` (never committed) + `.env.example` committed.
 - **CI (GitHub Actions)**: on PR → ruff + mypy + pytest (with Postgres/Redis services); pnpm typecheck + vitest + build; Playwright on main.
+  *Implemented:* `.github/workflows/ci.yml` runs pytest on PostgreSQL 17 + migration check, typecheck + build, and the Playwright e2e suite on every push and PR.
 - **Deploy** (simple, free/cheap tier): frontend → Vercel/Netlify; API → Render/Railway/Fly.io; managed Postgres + Redis (e.g. Neon + Upstash). WebSocket-capable host required for the API.
 - **Migrations**: Alembic, run on deploy.
 - **Branching**: `main` protected; feature branches; PR review by one teammate; conventional commits.
@@ -472,54 +530,61 @@ Coverage goal: ≥ 80 % on `services/` and `sports/`.
 Each sprint = 2 weeks, ends with a demo.
 
 ### Sprint 1 (Weeks 1–2) — Foundations
-- [ ] Repo restructure: move landing into `src/landing/`, add React Router, mount `Stack` & `Roadmap` (or delete)
-- [ ] `backend/` scaffold: FastAPI, config, SQLAlchemy, Alembic, Docker Compose (Postgres, Redis)
-- [ ] Models: users, refresh_tokens, organizations, tournaments, teams, players
-- [ ] Auth: register/login/refresh/logout/me, Argon2, JWT; role guards
-- [ ] Frontend: API client, AuthProvider, login/register pages, dashboard shell & nav
-- [ ] CI pipeline, `.env.example`, seed script skeleton
+- [x] React Router with lazy pages; landing kept at `/`
+- [x] `backend/` scaffold: FastAPI, config, SQLAlchemy, Alembic (no Docker Compose: SQLite by default, PostgreSQL supported)
+- [x] Models: users, refresh_tokens, tournaments, teams, players (no organizations: not needed so far)
+- [x] Auth: register/login/refresh/logout/me, password reset, bcrypt, JWT; role guards; login rate limits
+- [x] Frontend: API client, AuthProvider, login/register pages, app shell & nav
+- [x] CI pipeline (GitHub Actions), `backend/.env.example`, demo seed
 **Demo**: sign up, log in, see role-specific empty dashboard.
 
 ### Sprint 2 (Weeks 3–4) — Tournaments & Teams
-- [ ] Organizer request + admin approval
-- [ ] Tournament CRUD + lifecycle transitions; create-tournament wizard
-- [ ] Public browse & tournament overview pages
-- [ ] Team registration form with squad; captain dashboard
-- [ ] Team review queue (approve/reject/request changes)
-- [ ] Notifications table + REST list (no WS yet)
+- [x] Admin assigns roles (organizer, scorer, …) on the Users page (instead of a request form)
+- [x] Tournament CRUD + lifecycle transitions; create-tournament form
+- [x] Public browse & tournament overview pages
+- [x] Team registration with squad; reusable teams, player invitations; captain and player pages
+- [x] Team review queue (approve/reject/request changes)
+- [x] Notifications table + REST list (pushed live since the polish pass)
 **Demo**: Workflow steps 1–3 end to end.
 
 ### Sprint 3 (Weeks 5–6) — Fixtures, Bracket, Standings
-- [ ] `stages`, `matches` models; knockout, league, groups generators + unit/property tests
-- [ ] Scheduling helper, reschedule UI, publish fixtures
-- [ ] Fixture list, bracket view (generalised from landing), standings view
-- [ ] Standings service + tie-breakers
-- [ ] Scorer assignment UI
+- [x] `matches` model; knockout (with byes) and league (single/double round robin) generators + tests. Groups + knockout added in Sprint 5
+- [x] Kick-off times with time zones, venue, reschedule UI, publish fixtures
+- [x] Fixture list, bracket view, standings view
+- [x] Standings service + tie-breakers
+- [x] Scorer assignment UI
 **Demo**: generate & publish fixtures for 8 teams (knockout) and 6 teams (league).
 
 ### Sprint 4 (Weeks 7–8) — Live scoring & realtime
-- [ ] `match_events`, sport rules (football, esports), scoring service, optimistic locking
-- [ ] Redis pub/sub + WS manager; `/ws/matches/{id}`, `/ws/tournaments/{id}`
-- [ ] Scorer console (mobile-first), undo/void, offline queue
-- [ ] Match page with live scoreboard + timeline
-- [ ] Confirm result → bracket advance → standings recompute → notify
-**Demo**: two phones — scorer pushes a goal, viewer sees it in < 1 s; bracket advances.
+- [x] `match_events`, sport rules (football, esports, basketball, generic points), scoring service, optimistic locking (`version` + `If-Match`), idempotent events (`client_id`)
+- [x] WebSocket topics `match:<id>` and `tournament:<id>` on the shared `/api/v1/ws` hub (in-process; Redis only for several API servers)
+- [x] Scorer console (mobile-first, `/scorer/matches/:id`), undo/void, offline queue
+- [x] Match page with live scoreboard + stream + timeline (`/matches/:id`)
+- [x] Finish → organizer confirms → bracket advance → standings recompute → notify; optional stop of the linked streams
+- [x] Tournament stats: top scorers, cards
+**Demo**: two phones — scorer pushes a goal, viewer sees it in < 1 s; bracket advances (e2e test "sprint demo"; measured ~400 ms locally).
 
 ### Sprint 5 (Weeks 9–10) — Streaming, notifications, cricket, admin
 - [x] Native streaming: MediaMTX ingest (browser WHIP, OBS RTMP/WHIP/SRT), WebRTC + HLS player, scoreboard overlay, replays (done early)
-- [ ] Link channels to matches; drive overlay from scorer events over WebSockets
-- [ ] `/ws/me` live notifications, bell, follow tournaments
-- [ ] Cricket simplified rules + NRR standings
-- [ ] Admin console: users, tournaments moderation, audit log
-- [ ] Result correction flow
+- [x] Link channels to matches (overlay shows the fixture and its official result, and the live score from scorer events)
+- [x] Live notifications and bell over one WebSocket (`/api/v1/ws`, topic `user:<id>`)
+- [x] Follow tournaments: Follow button, `/following` page; followers hear fixtures, live matches, results, the knockout draw and the champion
+- [x] Cricket: overs per innings, scorecard results, NRR standings, and (beyond the plan) live ball-by-ball scoring with the overlay
+- [x] Admin console: users and roles
+- [x] Tournament moderation (hide / unhide with a reason) and the audit log (admin page; History for organizers)
+- [x] Result correction flow
 **Demo**: full Case Study scenario with live stream.
 
 ### Sprint 6 (Weeks 11–12) — Hardening & release
-- [ ] Playwright E2E for case study; permission 403 matrix tests; load test
-- [ ] Security pass (rate limits, CORS, headers), accessibility pass, mobile QA
-- [ ] Deploy staging + production; seed demo data
-- [ ] Docs: README, API docs (OpenAPI), user guide per role, final report & presentation
-- [ ] Stretch if time: AI helper (read-only recaps/Q&A)
+- [x] Permission matrix tests: every endpoint × 11 kinds of caller, refused calls change nothing, hidden and draft tournaments answer like missing ones (fixed: they used to answer 403, revealing they exist)
+- [x] Case-study browser test: one knockout run entirely in the app (organizer, four captains, a scorer's phone, a visitor watching, a follower) from the first click to the champion
+- [x] Load test (`loadtest/live_match.py`): 200 viewers on one live match see each goal in 0.4 s (p50), 0.6 s (p95); fixed two deadlocks it found (database session clean-up and responses waiting for worker threads)
+- [x] Security pass: write limits per user / live scoring / visitor (429 + Retry-After), 1 MB body cap, security headers on the API and a CSP for the web app (nginx example), production settings check (https origins, no `*`, real secret)
+- [x] Accessibility pass, mobile QA (`e2e/a11y.spec.ts`): an axe-core WCAG 2.1 AA scan of 29 pages for every role, on desktop and a 390 px phone, with no sideways scrolling allowed, plus a keyboard-only run (skip link, sign in, the menu, approving a team, the scorer's Start match). Fixed 144 low-contrast texts (a darker orange for text on light backgrounds), 56 controls whose spoken name didn't match the visible text, tables that scrolled without keyboard access, and four phone layouts that were wider than the screen (the score entry form, the home page title and table, the admin users table)
+- [x] Deployment kit (`deploy/README.md`): Docker Compose with PostgreSQL, the API, MediaMTX and Caddy (automatic HTTPS, same headers and CSP as the nginx example); the API migrates on start; `python -m app.make_admin` for the first admin; `deploy/smoke_test.py` checks a running site from outside, including an RTMP stream played back as HLS; CI builds the whole stack and runs it on every push
+- [x] Demo setup without a server (`docs/DEMO.md`): `pnpm demo` runs everything on a laptop for phones on its Wi-Fi (the built app, http for everyone and https for phone cameras, a QR code), and `pnpm demo:check` proves that phones can browse, score, broadcast and watch. The team has no server or domain, so the final demo runs from a laptop. The deployment kit is ready for when one is available
+- [x] Docs: README, API overview (`docs/api/README.md`) with the exported OpenAPI (`docs/api/openapi.json`, kept current by a test), user guide per role (`docs/USER_GUIDE.md`), outline of the final report and presentation with a demo script (`docs/REPORT_OUTLINE.md`), `CHANGELOG.md`; version 1.0.0
+- [x] Stretch: AI helper (§5.8): read-only Q&A, recaps and announcement drafts on a local model (Ollama), off by default
 **Demo**: final presentation on production URL.
 
 ### Milestones
@@ -530,7 +595,7 @@ Each sprint = 2 weeks, ends with a demo.
 | M3 | 6 | Fixtures/bracket/standings from real data |
 | M4 | 8 | Realtime live scoring working |
 | M5 | 10 | Feature complete (MVP) |
-| M6 | 12 | Deployed, tested, documented |
+| M6 | 12 | Deployed, tested, documented (tested and documented ✅; runs from a laptop for the demo, ready for a server) |
 
 ---
 
@@ -556,7 +621,7 @@ Everyone: write tests for their own code, review one PR per day.
 | Fixture edge cases (odd N, byes) | Broken brackets | Property-based tests for N = 2…64 |
 | Cricket scoring scope creep | Delays MVP | Simplified innings model only; ball-by-ball is stretch |
 | Two scorers on one match | Conflicting scores | Optimistic locking (`version`), event log, organizer confirmation |
-| WebRTC blocked by NAT/firewall, or server bandwidth limits | No / choppy video | Automatic LL-HLS fallback, TURN server, recommend 2.5 Mbps 720p; put HLS behind a CDN if audiences grow |
+| WebRTC blocked by NAT/firewall, or server bandwidth limits | No / choppy video | Automatic HLS fallback, TURN server, recommend 2.5 Mbps 720p; put HLS behind a CDN if audiences grow |
 | Free-tier hosts sleeping / no WS | Demo fails | Test WS on chosen host in Sprint 1; keep a local Docker demo fallback |
 | Team availability during exams | Missed sprint | Clear ownership, small PRs, MVP prioritised over stretch |
 
@@ -572,8 +637,7 @@ Everyone: write tests for their own code, review one PR per day.
 
 ---
 
-## 15. Immediate next steps
-1. Agree on this plan & team split.
-2. Create GitHub issues from the Sprint 1 checklist (one issue per checkbox).
-3. Scaffold `backend/` + `docker-compose.yml` and add React Router to the frontend.
-4. Implement auth end to end.
+## 15. Next steps (after 1.0.0)
+1. Rehearse the laptop demo ([`DEMO.md`](DEMO.md): `pnpm demo --reset`, then `pnpm demo:check`), and write the final report from [`REPORT_OUTLINE.md`](REPORT_OUTLINE.md).
+2. If a server and domain become available: deploy with [`deploy/README.md`](../deploy/README.md).
+3. AI helper: try it with the real model on the demo laptop ([`backend/README.md`](../backend/README.md#ai-assistant)) before deciding whether to show it.

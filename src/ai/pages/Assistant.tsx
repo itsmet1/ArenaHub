@@ -1,623 +1,287 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Bot, Info, LoaderCircle, RefreshCw, Send, Sparkles, UserRound } from 'lucide-react'
+import { Bot, Info, LoaderCircle, RefreshCw, Send, UserRound } from 'lucide-react'
 import { RequireUser } from '@/app/Gate'
-import { Btn, ErrorBar, Page, Tag } from '@/app/ui'
-import {
-  aiApi,
-  ApiError,
-  organizationsApi,
-  type AIContextCategory,
-  type AIContextSelection,
-  type Organization,
-} from '@/lib/api'
-import { buildAIChatRequest } from '@/ai/contextSelection'
+import { Btn, ErrorBar, Field, Page, Tag } from '@/app/ui'
+import { useAiEnabled } from '@/ai/useAiEnabled'
+import { aiApi, ApiError, can, tournamentsApi, type AIContext, type AIContextCategory, type Tournament, type User } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 
-const MAX_MESSAGE_CHARS = 4000
+const MAX_MESSAGE_CHARS = 2000
 
-const starterPrompts = [
-  'What should I consider when planning a tournament?',
+const GENERAL_PROMPTS = [
+  'Which tournaments are open for registration?',
   'Explain the difference between league and knockout formats.',
-  'How can I make a tournament schedule easier to follow?',
+  'What should I consider when planning a tournament?',
+]
+const TOURNAMENT_PROMPTS = [
+  'Write a short recap of the latest results.',
+  'Who is in the lead, and what decides it?',
+  'Draft an announcement for the next matches.',
 ]
 
-type ConversationMessage = {
+type Message = {
   id: number
   role: 'user' | 'assistant'
   content: string
-  contextSelection?: AIContextSelection
-  provider?: string
+  /** User messages: what was sent along, for the retry and for the reader. */
+  context?: AIContext
+  sources?: string
   model?: string
   error?: string
 }
 
-const contextOptions: {
-  category: AIContextCategory
-  label: string
-  description: string
-}[] = [
-  {
-    category: 'public_tournaments',
-    label: 'Public tournaments',
-    description: 'Non-draft tournament summaries, including sport, format, status, dates and approved counts.',
-  },
-  {
-    category: 'owned_tournaments',
-    label: 'Tournaments you own',
-    description: 'Tournament summaries owned directly by your account or by an active organization you own.',
-  },
-  {
-    category: 'registration_management',
-    label: 'Registration management',
-    description: 'Approved counts and, where permitted, pending counts. No individual rosters or player details.',
-  },
-  {
-    category: 'assigned_scorer_matches',
-    label: 'Assigned scorer matches',
-    description: 'Schedule, status and result details for matches assigned to your account.',
-  },
-  {
-    category: 'organization_profiles',
-    label: 'Organization profiles',
-    description: 'Names, slugs and access roles for organizations the backend authorizes.',
-  },
-]
-
-function contextCategoryLabel(category: AIContextCategory) {
-  return contextOptions.find((option) => option.category === category)?.label ?? category
+function dataOptions(user: User | null): { category: AIContextCategory; label: string }[] {
+  return [
+    { category: 'public_tournaments' as const, label: 'Public tournaments', show: true },
+    { category: 'owned_tournaments' as const, label: 'My tournaments', show: can.organize(user) },
+    { category: 'assigned_scorer_matches' as const, label: 'Matches I score', show: can.score(user) },
+  ].filter((o) => o.show)
 }
 
-function formatContextSelection(
-  categories: readonly AIContextCategory[],
-  organizationCount: number,
-) {
-  if (!categories.length) return 'None; only your message will be sent.'
-  return categories
-    .map((category) => {
-      if (category !== 'organization_profiles') return contextCategoryLabel(category)
-      return organizationCount
-        ? `${contextCategoryLabel(category)} (${organizationCount} specific)`
-        : `${contextCategoryLabel(category)} (category-level)`
-    })
-    .join(', ')
-}
-
-function friendlyError(error: unknown) {
-  if (error instanceof ApiError) {
-    if (error.status === 0) return error.message
-    if (error.status === 401) return 'Your session has expired. Sign in again to continue.'
-    if (error.status === 429) return 'The assistant is busy or you have reached the request limit. Try again shortly.'
-    if (error.status === 503) return 'The AI service is currently unavailable. Try again later.'
-    if (error.status === 504) return 'The AI provider took too long to respond. Please try again.'
-  }
-  return 'The assistant could not respond. Please try again.'
+function errorText(error: unknown) {
+  return error instanceof ApiError ? error.message : 'The assistant could not answer. Please try again.'
 }
 
 export function Assistant() {
   const { user } = useAuth()
   return (
     <RequireUser>
-      <AssistantPage key={user?.id ?? 'anonymous'} />
+      <AssistantPage key={user?.id} user={user} />
     </RequireUser>
   )
 }
 
-function AssistantPage() {
-  const [messages, setMessages] = useState<ConversationMessage[]>([])
+function AssistantPage({ user }: { user: User | null }) {
+  const enabled = useAiEnabled(!!user)
+  return (
+    <Page>
+      <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
+        <header className="flex flex-col gap-3 border-b-2 border-foreground pb-6">
+          <Tag>Assistant</Tag>
+          <h1 className="text-4xl font-black tracking-tight md:text-5xl">
+            ArenaHub <span className="text-primary-ink">AI</span>
+          </h1>
+          <p className="max-w-2xl text-sm leading-relaxed md:text-base">
+            Ask about a tournament, get a recap, or draft an announcement. The assistant only reads: it can&apos;t
+            change a score, a team or a tournament.
+          </p>
+        </header>
+        {enabled === null ? (
+          <p role="status" className="font-mono text-sm">Loading…</p>
+        ) : enabled ? (
+          <Chat user={user} />
+        ) : (
+          <p className="border-2 border-foreground p-6">The AI assistant is switched off on this server.</p>
+        )}
+      </div>
+    </Page>
+  )
+}
+
+function Chat({ user }: { user: User | null }) {
+  const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
-  const [selectedCategories, setSelectedCategories] = useState<AIContextCategory[]>([])
-  const [selectedOrganizationIds, setSelectedOrganizationIds] = useState<number[]>([])
-  const [organizationOptions, setOrganizationOptions] = useState<Organization[] | null>(null)
-  const [organizationLoading, setOrganizationLoading] = useState(false)
-  const [organizationLoadError, setOrganizationLoadError] = useState(false)
-  const composerRef = useRef<HTMLTextAreaElement>(null)
-  const transcriptRef = useRef<HTMLDivElement>(null)
+  const [tournaments, setTournaments] = useState<Tournament[]>([])
+  const [listFailed, setListFailed] = useState(false)
+  const [tournamentId, setTournamentId] = useState<number | null>(null)
+  const [categories, setCategories] = useState<AIContextCategory[]>(['public_tournaments'])
+  const composer = useRef<HTMLTextAreaElement>(null)
+  const transcript = useRef<HTMLDivElement>(null)
   const nextId = useRef(0)
-  const requestInFlight = useRef(false)
-  const organizationListRequested = useRef(false)
-  const characterCount = Array.from(draft).length
-  const organizationSelectionLoading =
-    selectedCategories.includes('organization_profiles') && organizationLoading
-  const canSend =
-    Boolean(draft.trim()) &&
-    characterCount <= MAX_MESSAGE_CHARS &&
-    !pending &&
-    !organizationSelectionLoading
-  const selectedContextSummary = formatContextSelection(
-    selectedCategories,
-    selectedOrganizationIds.length,
-  )
+  const inFlight = useRef(false)
+  const options = dataOptions(user)
 
   useEffect(() => {
-    const transcript = transcriptRef.current
-    if (transcript) transcript.scrollTop = transcript.scrollHeight
+    let active = true
+    tournamentsApi.list().then(
+      (list) => active && setTournaments(list),
+      () => active && setListFailed(true),
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    transcript.current?.scrollTo({ top: transcript.current.scrollHeight })
   }, [messages, pending])
 
-  const loadOrganizationOptions = () => {
-    if (organizationListRequested.current) return
-    organizationListRequested.current = true
-    setOrganizationLoading(true)
-    setOrganizationLoadError(false)
-    void organizationsApi
-      .list()
-      .then((organizations) => {
-        const ids = organizations.map((organization) => organization.id)
-        if (
-          ids.some((id) => !Number.isInteger(id) || id < 1) ||
-          new Set(ids).size !== ids.length
-        ) {
-          throw new TypeError('Organization list contains invalid identifiers')
-        }
-        setOrganizationOptions(organizations)
-      })
-      .catch(() => {
-        organizationListRequested.current = false
-        setOrganizationLoadError(true)
-      })
-      .finally(() => setOrganizationLoading(false))
-  }
-
-  const changeContextCategory = (category: AIContextCategory, checked: boolean) => {
-    if (category === 'organization_profiles') {
-      if (checked) {
-        loadOrganizationOptions()
-      } else {
-        setSelectedOrganizationIds([])
-      }
-    }
-
-    setSelectedCategories((current) =>
-      checked
-        ? current.includes(category)
-          ? current
-          : [...current, category]
-        : current.filter((selected) => selected !== category),
-    )
-  }
-
-  const sendMessage = async (
-    content: string,
-    categories: readonly AIContextCategory[],
-    organizationIds: readonly number[],
-    retryId?: number,
-  ) => {
-    if (requestInFlight.current) return
-    requestInFlight.current = true
+  const send = async (content: string, context: AIContext, sources: string, retryId?: number) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setPending(true)
-
-    const request = buildAIChatRequest(content, categories, organizationIds)
-    const messageId = retryId ?? nextId.current++
-    if (retryId === undefined) {
-      setMessages((current) => [
-        ...current,
-        { id: messageId, role: 'user', content, contextSelection: request.context },
-      ])
-      setDraft('')
-    } else {
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === messageId ? { ...message, error: undefined } : message,
-        ),
-      )
-    }
-
+    const id = retryId ?? nextId.current++
+    setMessages((all) =>
+      retryId === undefined
+        ? [...all, { id, role: 'user', content, context, sources }]
+        : all.map((m) => (m.id === id ? { ...m, error: undefined } : m)),
+    )
     try {
-      const response = await aiApi.chat(request)
-      setMessages((current) => [
-        ...current,
-        {
-          id: nextId.current++,
-          role: 'assistant',
-          content: response.reply,
-          provider: response.provider,
-          model: response.model,
-        },
-      ])
+      const answer = await aiApi.chat({ message: content, context })
+      const reply: Message = { id: nextId.current++, role: 'assistant', content: answer.reply, model: answer.model }
+      // Right under its question, also when an older question was retried.
+      setMessages((all) => all.flatMap((m) => (m.id === id ? [m, reply] : [m])))
     } catch (error) {
-      setDraft((current) => current || content)
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === messageId
-            ? { ...message, error: friendlyError(error) }
-            : message,
-        ),
-      )
+      setMessages((all) => all.map((m) => (m.id === id ? { ...m, error: errorText(error) } : m)))
     } finally {
-      requestInFlight.current = false
+      inFlight.current = false
       setPending(false)
     }
   }
 
-  const submitDraft = () => {
+  const submit = () => {
     const content = draft.trim()
-    if (
-      !content ||
-      Array.from(content).length > MAX_MESSAGE_CHARS ||
-      pending ||
-      organizationSelectionLoading
-    ) {
-      return
-    }
-    void sendMessage(content, selectedCategories, selectedOrganizationIds)
+    if (!content || pending) return
+    const chosen = tournaments.find((t) => t.id === tournamentId)
+    const sources = [chosen?.name, ...options.filter((o) => categories.includes(o.category)).map((o) => o.label)]
+      .filter(Boolean)
+      .join(', ')
+    setDraft('')
+    void send(content, { categories, tournament_id: tournamentId }, sources || 'none')
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    submitDraft()
-  }
-
-  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      event.key === 'Enter' &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      submitDraft()
+      submit()
     }
   }
 
   return (
-    <Page>
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 md:px-8 md:py-10">
-        <header className="flex flex-col gap-4 border-b-2 border-foreground pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex flex-col gap-3">
-            <Tag>Assistant</Tag>
-            <h1 className="text-4xl font-black tracking-tight md:text-5xl">
-              ArenaHub <span className="text-primary">AI</span>
-            </h1>
-            <p className="max-w-2xl text-sm leading-relaxed opacity-75 md:text-base">
-              Ask for guidance about tournaments and ArenaHub workflows. Replies are generated by
-              ArenaHub&apos;s configured AI provider.
-            </p>
-          </div>
-          <div className="flex w-fit items-center gap-2 rounded-full border border-foreground/25 bg-white/50 px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-wider">
-            <Sparkles className="size-4 text-accent" aria-hidden />
-            AI-generated responses
-          </div>
-        </header>
-
-        <p className="flex items-start gap-3 rounded-xl border border-accent/25 bg-accent/5 px-4 py-3 text-xs leading-relaxed">
-          <Info className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
-          <span>
-            Each request is independent: it sends only the new message and the categories shown for
-            that message. Earlier conversation is never sent; the transcript stays local to this page.
-          </span>
-        </p>
-
-        <section
-          aria-label="Conversation with ArenaHub AI"
-          aria-busy={pending}
-          className="overflow-hidden rounded-2xl border-2 border-foreground bg-white/60 shadow-[6px_6px_0_0_rgba(13,14,17,0.12)]"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-foreground/15 px-4 py-3 md:px-6">
-            <h2 className="font-mono text-xs font-bold uppercase tracking-widest">Conversation</h2>
-            <span className="rounded-full bg-accent/10 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-foreground">
-              Local to this page
-            </span>
-          </div>
-
-          <div
-            ref={transcriptRef}
-            role="log"
-            aria-label="Conversation messages"
-            aria-live="polite"
-            aria-relevant="additions text"
-            className="h-[min(58vh,38rem)] min-h-[320px] overflow-y-auto px-4 py-5 md:px-6 md:py-7"
-          >
-            {messages.length === 0 ? (
-              <div className="flex min-h-full flex-col items-center justify-center gap-5 py-5 text-center">
-                <div className="flex size-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-                  <Bot className="size-7" aria-hidden />
-                </div>
-                <div className="flex max-w-xl flex-col gap-2">
-                  <h3 className="text-xl font-bold">What would you like help with?</h3>
-                  <p className="text-sm leading-relaxed opacity-70">
-                    Ask a question or choose an example to get started. Tournament and account
-                    records are included only when you enable their categories below. The assistant
-                    cannot make changes.
-                  </p>
-                </div>
-                <ul className="flex w-full max-w-2xl flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-center">
-                  {starterPrompts.map((prompt) => (
-                    <li key={prompt}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraft(prompt)
-                          composerRef.current?.focus()
-                        }}
-                        className="w-full rounded-xl border border-foreground/20 bg-background px-4 py-3 text-left text-sm transition-colors hover:border-accent hover:bg-accent/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto sm:max-w-60"
-                      >
-                        {prompt}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-5">
-                {messages.map((message) => (
-                  <article
-                    key={message.id}
-                    className={`flex min-w-0 gap-3 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+    <section aria-label="Conversation with ArenaHub AI" className="border-2 border-foreground bg-white/60">
+      <div
+        ref={transcript}
+        role="log"
+        aria-label="Messages"
+        aria-busy={pending}
+        tabIndex={0}
+        className="h-[min(52vh,36rem)] min-h-[320px] overflow-y-auto px-4 py-5 focus-visible:outline-2 focus-visible:outline-accent md:px-6"
+      >
+        {messages.length === 0 ? (
+          <div className="flex min-h-full flex-col items-center justify-center gap-5 text-center">
+            <Bot className="size-10 text-accent" aria-hidden />
+            <h2 className="text-xl font-bold">What would you like to know?</h2>
+            <ul className="flex w-full max-w-2xl flex-col gap-2 sm:flex-row sm:justify-center">
+              {(tournamentId ? TOURNAMENT_PROMPTS : GENERAL_PROMPTS).map((prompt) => (
+                <li key={prompt} className="flex sm:flex-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft(prompt)
+                      composer.current?.focus()
+                    }}
+                    className="w-full border border-foreground/40 bg-background px-4 py-3 text-left text-sm transition-colors hover:border-accent"
                   >
-                    {message.role === 'assistant' ? (
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
-                        <Bot className="size-5" aria-hidden />
-                      </div>
-                    ) : null}
-                    <div className={`min-w-0 max-w-[calc(100%-3rem)] ${message.role === 'user' ? 'order-first' : ''}`}>
-                      <div
-                        className={`rounded-2xl px-4 py-3 ${
-                          message.role === 'user'
-                            ? 'bg-foreground text-background'
-                            : 'border border-foreground/15 border-l-4 border-l-accent bg-background text-foreground'
-                        }`}
-                      >
-                        <p className="mb-1 font-mono text-[10px] font-bold uppercase tracking-widest opacity-70">
-                          {message.role === 'user' ? 'You' : 'ArenaHub AI'}
-                        </p>
-                        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed">
-                          {message.content}
-                        </p>
-                        {message.role === 'user' ? (
-                          <p className="mt-3 border-t border-background/15 pt-2 font-mono text-[10px] leading-relaxed opacity-70">
-                            Context sent:{' '}
-                            {message.contextSelection?.categories?.length
-                              ? formatContextSelection(
-                                  message.contextSelection.categories,
-                                  message.contextSelection.organization_ids?.length ?? 0,
-                                )
-                              : 'none'}
-                          </p>
-                        ) : null}
-                        {message.provider && message.model ? (
-                          <p className="mt-3 border-t border-foreground/10 pt-2 font-mono text-[10px] uppercase tracking-wider opacity-60">
-                            Generated by {message.provider} | {message.model}
-                          </p>
-                        ) : null}
-                      </div>
-                      {message.error ? (
-                        <ErrorBar>
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <span>{message.error}</span>
-                            <button
-                              type="button"
-                              disabled={pending}
-                              onClick={() =>
-                                void sendMessage(
-                                  message.content,
-                                  message.contextSelection?.categories ?? [],
-                                  message.contextSelection?.organization_ids ?? [],
-                                  message.id,
-                                )
-                              }
-                              className="inline-flex items-center gap-2 rounded-lg border border-foreground px-3 py-2 font-mono text-[10px] font-bold uppercase tracking-widest text-foreground transition-colors hover:bg-foreground hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground disabled:opacity-50"
-                            >
-                              <RefreshCw className="size-3.5" aria-hidden />
-                              Retry
-                            </button>
-                          </div>
-                        </ErrorBar>
-                      ) : null}
-                    </div>
-                    {message.role === 'user' ? (
-                      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-foreground">
-                        <UserRound className="size-5" aria-hidden />
-                      </div>
-                    ) : null}
-                  </article>
-                ))}
-                {pending ? (
-                  <div className="flex items-center gap-3" role="status" aria-live="polite">
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
-                      <Bot className="size-5" aria-hidden />
-                    </div>
-                    <div className="flex items-center gap-2 rounded-2xl border border-foreground/15 bg-background px-4 py-3 text-sm">
-                      <LoaderCircle className="size-4 animate-spin text-accent" aria-hidden />
-                      <span>Waiting for ArenaHub AI...</span>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
+                    {prompt}
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
-
-          <div className="border-t border-foreground/15 bg-background/80 p-4 md:p-6">
-            <details className="mb-4 rounded-xl border border-foreground/15 bg-background/70">
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 font-mono text-xs font-bold uppercase tracking-widest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
-                <span>Choose context categories</span>
-                <span className="rounded-full bg-accent/10 px-3 py-1 text-[10px]">
-                  {selectedCategories.length} of 5 selected
+        ) : (
+          <div className="flex flex-col gap-5">
+            {messages.map((m) => (
+              <article key={m.id} className={`flex min-w-0 gap-3 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <span className="flex size-9 shrink-0 items-center justify-center border border-foreground/40">
+                  {m.role === 'user' ? <UserRound className="size-5" aria-hidden /> : <Bot className="size-5" aria-hidden />}
                 </span>
-              </summary>
-              <fieldset disabled={pending} className="grid gap-2 px-4 pb-4 sm:grid-cols-2">
-                <legend className="sr-only">Context categories to include with each request</legend>
-                {contextOptions.map((option) => {
-                  const checked = selectedCategories.includes(option.category)
-                  return (
-                    <label
-                      key={option.category}
-                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
-                        checked
-                          ? 'border-accent bg-accent/5'
-                          : 'border-foreground/15 bg-white/40 hover:border-foreground/40'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(event) =>
-                          changeContextCategory(option.category, event.currentTarget.checked)
-                        }
-                        className="mt-1 size-4 shrink-0 accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
-                      />
-                      <span className="flex min-w-0 flex-col gap-1">
-                        <span className="text-sm font-bold">{option.label}</span>
-                        <span className="text-xs leading-relaxed opacity-70">{option.description}</span>
-                      </span>
-                    </label>
-                  )
-                })}
-              </fieldset>
-              {selectedCategories.includes('organization_profiles') ? (
-                <div className="mx-4 mb-4 rounded-xl border border-foreground/15 bg-white/40 p-3">
-                  <div className="mb-3">
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest">
-                      Specific organizations (optional, up to 4)
+                <div className="flex min-w-0 max-w-[85%] flex-col gap-2">
+                  <div className={`px-4 py-3 ${m.role === 'user' ? 'bg-foreground text-background' : 'border-l-4 border-accent bg-background'}`}>
+                    <p className="mb-1 font-mono text-xs font-bold uppercase tracking-widest">
+                      {m.role === 'user' ? 'You' : 'ArenaHub AI'}
                     </p>
-                    <p className="mt-1 text-xs leading-relaxed opacity-70">
-                      Choices come only from the authenticated organization list. The server
-                      rechecks access for every request; only checked organization IDs are sent.
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">{m.content}</p>
+                    <p className="mt-2 font-mono text-xs [overflow-wrap:anywhere]">
+                      {m.role === 'user' ? `Data sent: ${m.sources}` : `Written by ${m.model}. Check it before you share it.`}
                     </p>
                   </div>
-                  {organizationLoading ? (
-                    <p className="flex items-center gap-2 py-2 text-xs" role="status" aria-live="polite">
-                      <LoaderCircle className="size-4 animate-spin text-accent" aria-hidden />
-                      Loading available organizations...
-                    </p>
-                  ) : null}
-                  {organizationLoadError ? (
+                  {m.error ? (
                     <ErrorBar>
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span>
-                          Could not load the authorized organization list. You can retry, or send
-                          category-level context without IDs; some accounts may receive no
-                          organization profiles without explicit IDs.
-                        </span>
+                      <span className="flex flex-wrap items-center justify-between gap-3">
+                        {m.error}
                         <button
                           type="button"
                           disabled={pending}
-                          onClick={loadOrganizationOptions}
-                          className="rounded-lg border border-foreground px-3 py-2 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground disabled:opacity-50"
+                          onClick={() => void send(m.content, m.context ?? {}, m.sources ?? 'none', m.id)}
+                          className="inline-flex items-center gap-2 border border-foreground px-3 py-2 uppercase disabled:opacity-50"
                         >
-                          Retry list
+                          <RefreshCw className="size-3.5" aria-hidden /> Retry
                         </button>
-                      </div>
+                      </span>
                     </ErrorBar>
                   ) : null}
-                  {organizationOptions && organizationOptions.length === 0 ? (
-                    <p className="py-2 text-xs leading-relaxed opacity-70">
-                      No organizations are available from the existing authorized list. It does
-                      not provide a platform-wide directory, so organization-specific context
-                      cannot be selected here; category-level requests may return no organization
-                      profiles.
-                    </p>
-                  ) : null}
-                  {organizationOptions && organizationOptions.length > 0 ? (
-                    <fieldset disabled={pending} className="flex flex-col gap-2">
-                      <legend className="sr-only">Choose organizations for AI context</legend>
-                      <div className="grid max-h-56 gap-2 overflow-y-auto sm:grid-cols-2">
-                        {organizationOptions.map((organization) => {
-                          const checked = selectedOrganizationIds.includes(organization.id)
-                          const selectionLimitReached =
-                            !checked && selectedOrganizationIds.length >= 4
-                          return (
-                            <label
-                              key={organization.id}
-                              className={`flex items-center gap-3 rounded-lg border px-3 py-2 text-sm ${
-                                checked
-                                  ? 'border-accent bg-accent/5'
-                                  : 'border-foreground/15 bg-background'
-                              } ${selectionLimitReached ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                disabled={selectionLimitReached}
-                                onChange={(event) => {
-                                  const isChecked = event.currentTarget.checked
-                                  setSelectedOrganizationIds((current) =>
-                                    isChecked
-                                      ? current.includes(organization.id) || current.length >= 4
-                                        ? current
-                                        : [...current, organization.id]
-                                      : current.filter((id) => id !== organization.id),
-                                  )
-                                }}
-                                className="size-4 shrink-0 accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50"
-                              />
-                              <span className="min-w-0 break-words">{organization.name}</span>
-                            </label>
-                          )
-                        })}
-                      </div>
-                      <p className="font-mono text-[10px] uppercase tracking-wider opacity-60">
-                        {selectedOrganizationIds.length} / 4 organizations selected
-                      </p>
-                    </fieldset>
-                  ) : null}
                 </div>
-              ) : null}
-              <p className="border-t border-foreground/10 px-4 py-3 text-xs leading-relaxed opacity-70">
-                Selections stay on this page only and apply to each message while enabled. The
-                backend checks access every time and supplies up to four authorized records per
-                selected category. For organization profiles, only selected organization IDs are
-                sent; organization names and other profile fields stay out of the request body.
+              </article>
+            ))}
+            {pending ? (
+              <p role="status" className="flex items-center gap-2 text-sm">
+                <LoaderCircle className="size-4 animate-spin text-accent" aria-hidden /> Thinking… this can take up to a minute.
               </p>
-            </details>
-
-            <div
-              aria-live="polite"
-              className="mb-4 rounded-lg border-l-4 border-accent bg-accent/5 px-3 py-2"
-            >
-              <p className="font-mono text-[10px] font-bold uppercase tracking-widest">
-                Context for next message
-              </p>
-              <p className="mt-1 text-xs leading-relaxed">{selectedContextSummary}</p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-              <label htmlFor="assistant-message" className="font-mono text-xs font-bold uppercase tracking-widest">
-                Your message
-              </label>
-              <textarea
-                ref={composerRef}
-                id="assistant-message"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={handleComposerKeyDown}
-                rows={3}
-                placeholder="Ask a question…"
-                aria-describedby="assistant-message-help assistant-character-count"
-                aria-invalid={characterCount > MAX_MESSAGE_CHARS}
-                className="w-full resize-y rounded-xl border-2 border-foreground bg-background px-4 py-3 text-sm leading-relaxed outline-none transition-colors placeholder:text-foreground/45 focus:border-accent focus:ring-2 focus:ring-accent/30"
-              />
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span
-                    id="assistant-character-count"
-                    aria-live="off"
-                    className={`font-mono text-[10px] uppercase tracking-wider ${
-                      characterCount > MAX_MESSAGE_CHARS ? 'font-bold text-primary' : 'opacity-60'
-                    }`}
-                  >
-                    {characterCount.toLocaleString()} / {MAX_MESSAGE_CHARS.toLocaleString()} characters
-                  </span>
-                  <span id="assistant-message-help" className="font-mono text-[10px] uppercase tracking-wider opacity-60">
-                    Enter to send | Shift+Enter for a new line
-                  </span>
-                </div>
-                <Btn
-                  variant="primary"
-                  type="submit"
-                  disabled={!canSend}
-                  className="rounded-xl px-5 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
-                >
-                  {pending ? (
-                    <LoaderCircle className="size-4 animate-spin" aria-hidden />
-                  ) : (
-                    <Send className="size-4" aria-hidden />
-                  )}
-                  {pending ? 'Sending…' : 'Send'}
-                </Btn>
-              </div>
-            </form>
+            ) : null}
           </div>
-        </section>
+        )}
       </div>
-    </Page>
+
+      <form
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault()
+          submit()
+        }}
+        className="flex flex-col gap-4 border-t-2 border-foreground bg-background p-4 md:p-6"
+      >
+        <Field label="Ask about a tournament">
+          <select
+            value={tournamentId ?? ''}
+            onChange={(event) => setTournamentId(event.target.value ? Number(event.target.value) : null)}
+            className="w-full min-w-0 border-2 border-foreground bg-background px-3 py-3"
+          >
+            <option value="">No particular one</option>
+            {tournaments.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+        </Field>
+        {listFailed ? <p role="alert" className="text-sm">The tournament list didn&apos;t load. Reload the page to choose one.</p> : null}
+        <fieldset className="flex flex-wrap gap-x-6 gap-y-2">
+          <legend className="mb-2 font-mono text-xs uppercase tracking-widest">Also send</legend>
+          {options.map((o) => (
+            <label key={o.category} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={categories.includes(o.category)}
+                onChange={(event) => {
+                  const on = event.target.checked
+                  setCategories((all) => (on ? [...all, o.category] : all.filter((c) => c !== o.category)))
+                }}
+                className="size-4 accent-accent"
+              />
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
+        <Field label="Your question">
+          <textarea
+            ref={composer}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            rows={3}
+            maxLength={MAX_MESSAGE_CHARS}
+            className="w-full resize-y border-2 border-foreground bg-background px-3 py-3 text-sm leading-relaxed"
+          />
+        </Field>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="flex max-w-xl items-start gap-2 text-xs leading-relaxed">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+            Each question stands alone: the assistant doesn&apos;t remember earlier ones. It can be wrong, so official
+            results are the ones on the tournament page.
+          </p>
+          <Btn variant="primary" type="submit" disabled={!draft.trim() || pending}>
+            <Send className="size-4" aria-hidden /> {pending ? 'Sending…' : 'Send'}
+          </Btn>
+        </div>
+      </form>
+    </section>
   )
 }

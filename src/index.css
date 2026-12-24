@@ -30,7 +30,27 @@
   }
 }
 
+/* Orange text. The brand orange reads well on the dark surfaces (5.8:1) but not on the light
+   background (2.6:1, below the 4.5:1 WCAG AA asks for), so text-primary-ink is a darker orange
+   there and switches back to the bright one inside dark surfaces. Orange backgrounds and borders
+   (bg-primary, border-primary) keep the brand orange everywhere. */
+@theme inline {
+  --color-primary-ink: var(--primary-ink);
+}
+
 @layer base {
+  :root,
+  .bg-background {
+    --primary-ink: #a82f08;
+  }
+  .bg-foreground,
+  .bg-foreground\/95,
+  .bg-foreground\/85,
+  .bg-foreground\/80,
+  .hover\:bg-foreground:hover,
+  .group:hover .group-hover\:bg-foreground {
+    --primary-ink: var(--color-primary);
+  }
   html {
     scroll-behavior: smooth;
   }

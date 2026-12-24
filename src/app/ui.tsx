@@ -4,40 +4,51 @@ import { Bell, Check, Copy, Eye, EyeOff, LogOut, Menu, Users, X } from 'lucide-r
 import { cn } from '@/lib/utils'
 import { ROLE_LABEL, can, canBroadcast, notificationsApi, type Sport, type User } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
+import { useAiEnabled } from '@/ai/useAiEnabled'
+import { useLiveTopics, useRealtimeConnected } from '@/lib/realtime'
+
+/** How often pages still poll while live updates are connected (a safety net, not the main path). */
+export const LIVE_FALLBACK_MS = 30_000
 
 /* ---------------------------------------------------------------- app chrome */
 
-function navLinks(user: User | null) {
+function navLinks(user: User | null, ai: boolean) {
   return [
     { to: '/tournaments', label: 'Tournaments', show: true },
-    { to: '/assistant', label: 'Assistant', show: user !== null },
     { to: '/live', label: 'Watch', show: true },
+    { to: '/following', label: 'Following', show: !!user },
     { to: '/my-teams', label: 'My teams', show: can.captain(user) },
     { to: '/my-player', label: 'My player page', show: can.player(user) },
     { to: '/scorer', label: 'My matches', show: can.score(user) },
-    { to: '/admin/users', label: 'Users', show: can.admin(user) },
+    { to: '/assistant', label: 'Assistant', show: ai },
+    { to: '/admin', label: 'Admin', show: can.admin(user) },
   ].filter((l) => l.show)
 }
 
 /** Fired after notifications are marked read so the bell updates immediately. */
 export const NOTIFICATIONS_CHANGED = 'arenahub:notifications'
 
-/** Unread notifications; refreshed on navigation and every 20 s while signed in. */
-function NotificationBell() {
+/** Unread notifications: pushed live, refreshed on navigation, polled only as a fallback. */
+function NotificationBell({ userId }: { userId: number }) {
   const { pathname } = useLocation()
   const [count, setCount] = useState(0)
+  const connected = useRealtimeConnected()
+  const seq = useRef(0)
+  const load = useCallback(() => {
+    const mine = ++seq.current
+    notificationsApi.unreadCount().then((c) => mine === seq.current && setCount(c), () => {})
+  }, [])
+  useLiveTopics([`user:${userId}`], load)
   useEffect(() => {
-    let alive = true
-    const load = () => notificationsApi.unreadCount().then((c) => alive && setCount(c), () => {})
     load()
-    const t = setInterval(() => !document.hidden && load(), 20000)
+    const t = setInterval(() => !document.hidden && load(), connected ? LIVE_FALLBACK_MS * 4 : 20000)
     window.addEventListener(NOTIFICATIONS_CHANGED, load)
     return () => {
-      alive = false
+      seq.current++
       clearInterval(t)
       window.removeEventListener(NOTIFICATIONS_CHANGED, load)
     }
-  }, [pathname])
+  }, [pathname, load, connected])
   return (
     <Link
       to="/notifications"
@@ -60,12 +71,10 @@ export function AppNav() {
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [pathname])
   const next = encodeURIComponent(pathname + search)
-  const links = navLinks(user)
+  const ai = useAiEnabled(!!user)
+  const links = navLinks(user, !!user && !!ai)
   const link = ({ isActive }: { isActive: boolean }) =>
-    cn(
-      'transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-foreground',
-      isActive && 'text-primary',
-    )
+    cn('transition-colors hover:text-primary-ink', isActive && 'text-primary-ink')
   return (
     <header className="fixed inset-x-0 top-0 z-50 bg-foreground text-background">
       <nav className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-4 px-4 md:px-8" aria-label="Main">
@@ -85,10 +94,10 @@ export function AppNav() {
         <div className="flex items-center gap-3">
           {loading ? null : user ? (
             <>
-              <NotificationBell />
+              <NotificationBell key={user.id} userId={user.id} />
               <span className="hidden flex-col items-end leading-tight xl:flex">
                 <span className="text-sm font-semibold">{user.name}</span>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-primary">{ROLE_LABEL[user.role]}</span>
+                <span className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">{ROLE_LABEL[user.role]}</span>
               </span>
               <button
                 type="button"
@@ -102,7 +111,7 @@ export function AppNav() {
           ) : (
             <Link
               to={`/login?next=${next}`}
-              className="hidden font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary sm:block"
+              className="hidden font-mono text-xs font-bold uppercase tracking-widest transition-colors hover:text-primary-ink sm:block"
             >
               Log in
             </Link>
@@ -122,7 +131,7 @@ export function AppNav() {
             aria-expanded={open}
             aria-controls="app-menu"
             aria-label={open ? 'Close menu' : 'Open menu'}
-            className="flex size-8 items-center justify-center border border-background/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-foreground xl:hidden"
+            className="flex size-8 items-center justify-center border border-background/30 xl:hidden"
           >
             {open ? <X className="size-4" aria-hidden /> : <Menu className="size-4" aria-hidden />}
           </button>
@@ -134,23 +143,14 @@ export function AppNav() {
           <ul className="mx-auto flex max-w-[1600px] flex-col px-4 py-2 font-mono text-sm uppercase tracking-widest md:px-8">
             {links.map((l) => (
               <li key={l.to}>
-                <NavLink
-                  to={l.to}
-                  end={l.to === '/live'}
-                  className={({ isActive }) =>
-                    cn(
-                      'block py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-                      isActive && 'text-primary',
-                    )
-                  }
-                >
+                <NavLink to={l.to} end={l.to === '/live'} className={({ isActive }) => cn('block py-3', isActive && 'text-primary-ink')}>
                   {l.label}
                 </NavLink>
               </li>
             ))}
             {!user || canBroadcast(user) ? (
               <li>
-                <Link to="/live/new" className="block py-3 text-primary">
+                <Link to="/live/new" className="block py-3 text-primary-ink">
                   Go live
                 </Link>
               </li>
@@ -173,11 +173,30 @@ export function AppNav() {
   )
 }
 
+/** The first thing the Tab key reaches: jumps past the menu to the page itself. */
+export function SkipLink() {
+  return (
+    <a
+      href="#main"
+      onClick={(e) => {
+        e.preventDefault()
+        document.getElementById('main')?.focus()
+      }}
+      className="sr-only bg-primary px-4 py-2 font-mono text-xs font-bold uppercase tracking-widest text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[60]"
+    >
+      Skip to content
+    </a>
+  )
+}
+
 export function Page({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <>
+      <SkipLink />
       <AppNav />
-      <main className={cn('relative min-h-screen pt-12', className)}>{children}</main>
+      <main id="main" tabIndex={-1} className={cn('relative min-h-screen pt-12 outline-none', className)}>
+        {children}
+      </main>
     </>
   )
 }
@@ -355,7 +374,7 @@ export function CopyField({ label, value, secret = false }: { label: string; val
         </button>
       </div>
       {copied === 'failed' ? (
-        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary">
+        <span role="status" className="font-mono text-[10px] uppercase tracking-widest text-primary-ink">
           Couldn't copy automatically: long-press the text to select and copy it.
         </span>
       ) : null}
@@ -369,7 +388,7 @@ export function LiveBadge({ live, className }: { live: boolean; className?: stri
   return (
     <span
       className={cn(
-        'flex items-center gap-2 px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest',
+        'flex items-center gap-2 whitespace-nowrap px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest',
         live ? 'bg-primary text-primary-foreground' : 'bg-foreground text-background',
         className,
       )}
@@ -414,27 +433,42 @@ export const SPORTS: { value: Sport; label: string }[] = [
 ]
 
 /** Poll an async loader on an interval; pauses while the tab is hidden. */
-export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] = []) {
+export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] = [], live: string[] = []) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const loadRef = useRef(load)
   loadRef.current = load
 
+  const loaded = useRef(false)
+  useEffect(() => {
+    loaded.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+
   const refresh = useCallback(async () => {
     try {
       setData(await loadRef.current())
+      loaded.current = true
       setError(null)
     } catch (e) {
       setError(e as Error)
     }
   }, [])
 
+  // With live topics and an open socket, changes arrive as events; polling slows to a safety net.
+  const connected = useRealtimeConnected()
+  const every = live.length && connected ? Math.max(ms, LIVE_FALLBACK_MS) : ms
+  useLiveTopics(live, refresh)
+
   useEffect(() => {
     let alive = true
     let timer: ReturnType<typeof setTimeout>
+    let first = true
     const tick = async () => {
-      if (!document.hidden) await refresh()
-      if (alive) timer = setTimeout(tick, ms)
+      // Don't refetch just because the interval changed; the data is still fresh.
+      if (!document.hidden && (!first || !loaded.current)) await refresh()
+      first = false
+      if (alive) timer = setTimeout(tick, every)
     }
     tick()
     return () => {
@@ -442,7 +476,7 @@ export function usePoll<T>(load: () => Promise<T>, ms: number, deps: unknown[] =
       clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ms, refresh, ...deps])
+  }, [every, refresh, ...deps])
 
   return { data, error, refresh, setData }
 }

@@ -68,7 +68,7 @@ export function PageHeader({
         </h1>
         {meta ? <div className="flex flex-wrap items-center gap-3 text-sm">{meta}</div> : null}
       </div>
-      {actions ? <div className="flex flex-wrap gap-3">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
     </div>
   )
 }
@@ -80,7 +80,7 @@ export function Container({ children, className }: { children: ReactNode; classN
 export function Loading({ label = 'Loading' }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-3 py-10 font-mono text-xs uppercase tracking-widest">
-      <Loader2 className="size-4 animate-spin text-primary" aria-hidden /> {label}
+      <Loader2 className="size-4 animate-spin text-primary-ink" aria-hidden /> {label}
     </div>
   )
 }
@@ -110,9 +110,11 @@ const STATUS_STYLE: Record<TournamentStatus | TeamStatus | Match['status'], stri
   completed: 'border-foreground bg-foreground text-background',
   pending: 'border-dashed border-foreground',
   approved: 'border-foreground bg-foreground text-background',
-  rejected: 'border-primary text-primary line-through',
+  rejected: 'border-primary text-primary-ink line-through',
   changes_requested: 'border-accent bg-accent text-accent-foreground',
   scheduled: 'border-foreground/40',
+  live: 'border-primary bg-primary text-primary-foreground',
+  finished: 'border-dashed border-primary text-primary-ink',
 }
 
 export function StatusBadge({
@@ -166,7 +168,7 @@ export function ConfirmButton({
         variant="ghost"
         disabled={disabled}
         onClick={() => setAsking(true)}
-        className={cn('text-primary', tone === 'dark' ? 'hover:bg-background/10' : 'hover:bg-foreground/10')}
+        className={cn('text-primary-ink', tone === 'dark' ? 'hover:bg-background/10' : 'hover:bg-foreground/10')}
       >
         {icon}
         {label}
@@ -200,15 +202,48 @@ export function ConfirmButton({
 
 /* ---------------------------------------------------------------- formatting */
 
-/** "2027-01-05 15:00" ⇄ the value a datetime-local input wants ("2027-01-05T15:00"). */
-export const toInputDateTime = (s: string | null) => (s ? s.replace(' ', 'T').slice(0, 16) : '')
-export const fromInputDateTime = (s: string) => (s ? s.replace('T', ' ') : null)
+/*
+ * Match kick-off times are stored as ISO 8601 with a UTC offset ("2026-12-16T15:00+06:00"), so every
+ * viewer sees them in their own time zone. Older rows may be naive ("2026-12-16 15:00"): those are
+ * read as the viewer's local time.
+ */
+const pad = (n: number) => String(n).padStart(2, '0')
 
+function parseWhen(s: string): Date | null {
+  const d = new Date(s.includes('T') ? s : s.replace(' ', 'T'))
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** Stored time → the local value a datetime-local input wants ("2026-12-16T15:00"). */
+export function toInputDateTime(s: string | null): string {
+  const d = s ? parseWhen(s) : null
+  if (!d) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** datetime-local value (the organizer's local time) → ISO 8601 with their UTC offset. */
+export function fromInputDateTime(v: string): string | null {
+  if (!v) return null
+  const d = new Date(v)
+  if (Number.isNaN(d.getTime())) return null
+  const offset = -d.getTimezoneOffset()
+  const sign = offset >= 0 ? '+' : '-'
+  return `${v.slice(0, 16)}${sign}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`
+}
+
+/** Kick-off in the viewer's local time, with their time zone, e.g. "Wed 16 Dec, 15:00 GMT+6". */
 export function formatWhen(s: string | null): string {
   if (!s) return 'Time TBA'
-  const d = new Date(s.replace(' ', 'T'))
-  if (Number.isNaN(d.getTime())) return s
-  return d.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const d = parseWhen(s)
+  if (!d) return s
+  return d.toLocaleString([], {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
 }
 
 export function formatDate(s: string | null): string {

@@ -42,7 +42,7 @@ export function Login() {
       tag="Sign in"
       title={
         <>
-          Welcome <span className="text-primary">back</span>
+          Welcome <span className="text-primary-ink">back</span>
         </>
       }
       kicker="Organizers run tournaments and streams, scorers update matches, captains manage their teams."
@@ -68,6 +68,14 @@ export function Login() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </Field>
+        <Link to="/forgot-password" className="-mt-3 w-fit text-sm font-semibold underline underline-offset-4">
+          Forgot password?
+        </Link>
+        {params.get('reset') ? (
+          <p role="status" className="border-l-4 border-accent pl-3 text-sm">
+            Password changed. Sign in with your new password.
+          </p>
+        ) : null}
         {error ? <ErrorBar>{error}</ErrorBar> : null}
         <button
           type="submit"

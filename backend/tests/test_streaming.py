@@ -28,6 +28,12 @@ class FakeMedia:
     async def recordings(self, path):
         return self.segments
 
+    kick_result = True
+
+    async def kick_publisher(self, path):
+        self.kicked = [*getattr(self, "kicked", []), path]
+        return self.kick_result
+
 
 @pytest.fixture
 def media():
@@ -286,3 +292,25 @@ def test_recordings_list_from_playback_server(monkeypatch, status, body, expecte
     client = MediaClient("http://api", "http://playback")
     monkeypatch.setattr(client, "_client", lambda: httpx.AsyncClient(transport=transport))
     assert asyncio.run(client.recordings("live/abc")) == expected
+
+
+# ---------- encoder addresses follow the address the site was opened at ----------
+
+def test_ingest_uses_the_visitors_host_when_rtmp_is_localhost(client, users, media):
+    slug = make(client, users["org"])["channel"]["slug"]
+    lan = client.get(f"{API}/channels/{slug}/ingest", headers={**users["org"], "Host": "10.99.57.44:3000"}).json()
+    assert lan["rtmp_server"] == "rtmp://10.99.57.44:1935/live"
+    assert lan["srt_url"].startswith("srt://10.99.57.44:8890?streamid=publish:")
+    assert lan["whip_url"] == f"/media/webrtc/live/{slug}/whip"  # same-origin, unchanged
+
+    local = client.get(f"{API}/channels/{slug}/ingest", headers={**users["org"], "Host": "localhost:3000"}).json()
+    assert local["rtmp_server"] == "rtmp://localhost:1935/live"
+
+
+def test_configured_public_rtmp_host_is_kept(client, users, media, monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "public_rtmp_url", "rtmp://stream.example.org:1935/live")
+    slug = make(client, users["org"])["channel"]["slug"]
+    ingest = client.get(f"{API}/channels/{slug}/ingest", headers={**users["org"], "Host": "10.0.0.5:3000"}).json()
+    assert ingest["rtmp_server"] == "rtmp://stream.example.org:1935/live"
