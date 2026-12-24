@@ -4,16 +4,22 @@ Read-only, and built from the same rules as the rest of the API: services/modera
 may see a tournament, services/standings.py computes the tables. It never holds emails, player names,
 review notes, stream keys or ids.
 
+The model is unreliable at comparing dates and picking rows out of a list, so those answers are worked
+out here: overdue matches are kept apart from upcoming ones, results name the winner with the score, and
+teams waiting for approval are counted.
+
 Every list says how many records there are in `total` and how many are included in `shown`, so the
 model doesn't mistake a shortened list for the whole.
 """
 import json
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ...models import Match, MatchStatus, TeamStatus, Tournament, TournamentFormat, TournamentStatus, User, utcnow
+from ...models import Match, MatchStatus, Team, TeamStatus, Tournament, TournamentFormat, TournamentStatus, User
 from ..cricket import result_text
+from ..match_times import describe_kickoff
 from ..moderation import can_view
 from ..sports import is_cricket
 from ..standings import compute_standings
@@ -71,13 +77,56 @@ def _tournaments(db: Session, *conditions, pending: bool = False) -> dict:
     return _section(items, MAX_LIST_ITEMS, total)
 
 
+def _waiting_teams(db: Session, user: User) -> dict:
+    rows = db.execute(
+        select(Tournament.name, func.count(Team.id)).join(Team, Team.tournament_id == Tournament.id)
+        .where(Tournament.organizer_id == user.id, Team.status == TeamStatus.pending)
+        .group_by(Tournament.id, Tournament.name).order_by(func.count(Team.id).desc(), Tournament.id)
+    ).all()
+    return {
+        "total_teams": sum(count for _, count in rows),
+        "tournaments": _section([{"tournament": name, "teams_waiting": count} for name, count in rows], MAX_LIST_ITEMS),
+    }
+
+
+def _kickoff(m: Match) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(m.scheduled_at) if m.scheduled_at else None
+    except ValueError:
+        return None
+    return at.replace(tzinfo=timezone.utc) if at and at.tzinfo is None else at  # older rows have no offset
+
+
+def _not_started(matches: list[Match]) -> tuple[list[Match], list[Match]]:
+    """(upcoming, overdue) scheduled matches, both by kickoff. Matches without a time are upcoming, last."""
+    now = datetime.now(timezone.utc)
+    timed = sorted(((at, m) for m in matches if m.status == MatchStatus.scheduled and (at := _kickoff(m))),
+                   key=lambda pair: pair[0])
+    untimed = [m for m in matches if m.status == MatchStatus.scheduled and not _kickoff(m)]
+    return [m for at, m in timed if at >= now] + untimed, [m for at, m in timed if at < now]
+
+
+def _outcome(m: Match) -> str:
+    if m.no_result:
+        return "no result"
+    winner = {m.home_team_id: m.home_team, m.away_team_id: m.away_team}.get(m.winner_team_id) if m.winner_team_id else None
+    if is_cricket(m.tournament.sport):  # "result" has the margin
+        return f"{winner.name} won" if winner else "draw"
+    if m.home_score is None or m.away_score is None:
+        return f"{winner.name} won" if winner else "unknown"
+    high, low = max(m.home_score, m.away_score), min(m.home_score, m.away_score)
+    if winner is None:
+        return f"{high}-{low} draw"
+    return f"{winner.name} won {high}-{low}" if high != low else f"{winner.name} won a tie-break after {high}-{low}"
+
+
 def _match(m: Match) -> dict:
     item = {
         "stage": f"Group {m.group_label}, {m.round_name}" if m.group_label else m.round_name,
         "home": m.home_team.name if m.home_team else None,
         "away": m.away_team.name if m.away_team else None,
         "status": m.status.value,
-        "kickoff": m.scheduled_at,
+        "kickoff": describe_kickoff(m.scheduled_at) if m.scheduled_at else None,
         "venue": m.venue,
     }
     if m.status == MatchStatus.scheduled:
@@ -87,10 +136,7 @@ def _match(m: Match) -> dict:
         item["home_wickets"], item["away_wickets"] = m.home_wickets, m.away_wickets
         item["result"] = result_text(m)
     if m.status == MatchStatus.completed:
-        winner = {m.home_team_id: m.home_team, m.away_team_id: m.away_team}.get(m.winner_team_id)
-        item["outcome"] = (
-            "no result" if m.no_result else f"{winner.name} won" if winner and m.winner_team_id else "draw"
-        )
+        item["outcome"] = _outcome(m)
     return item
 
 
@@ -98,10 +144,20 @@ def _assigned_matches(db: Session, user: User) -> dict:
     rows = db.scalars(
         select(Match).join(Tournament)
         .where(Match.scorer_id == user.id, Match.is_bye.is_(False), Tournament.hidden_at.is_(None))
+        .order_by(Match.id)
     ).all()
-    # What still needs the scorer comes first.
-    rows = sorted(rows, key=lambda m: (m.status == MatchStatus.completed, m.scheduled_at or "9999", m.id))
-    return _section([{"tournament": m.tournament.name, **_match(m)} for m in rows], MAX_LIST_ITEMS)
+    upcoming, overdue = _not_started(rows)
+
+    def section(matches: list[Match]) -> dict:
+        return _section([{"tournament": m.tournament.name, **_match(m)} for m in matches], MAX_LIST_ITEMS)
+
+    return {
+        "total_matches": len(rows),
+        "live_or_unconfirmed": section([m for m in rows if m.status in (MatchStatus.live, MatchStatus.finished)]),
+        "upcoming_next_first": section(upcoming),
+        "overdue_without_result": section(overdue),
+        "completed": section([m for m in rows if m.status == MatchStatus.completed]),
+    }
 
 
 def _table(rows, cricket: bool) -> dict:
@@ -125,6 +181,7 @@ def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
     matches = sorted((m for m in t.matches if not m.is_bye), key=lambda m: (m.round, m.position))
     approved = [team for team in t.teams if team.status == TeamStatus.approved]
     champion = next((team.name for team in t.teams if team.id == t.champion_team_id), None)
+    upcoming, overdue = _not_started(matches)
     details = {
         **_summary(t),
         "champion": champion,
@@ -135,8 +192,8 @@ def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
             [_match(m) for m in matches if m.status in (MatchStatus.live, MatchStatus.finished)], MAX_DETAIL_ITEMS),
         "results_latest_first": _section(
             [_match(m) for m in reversed(matches) if m.status == MatchStatus.completed], MAX_DETAIL_ITEMS),
-        "upcoming_matches": _section(
-            [_match(m) for m in matches if m.status == MatchStatus.scheduled], MAX_DETAIL_ITEMS),
+        "upcoming_matches_next_first": _section([_match(m) for m in upcoming], MAX_DETAIL_ITEMS),
+        "overdue_matches_without_result": _section([_match(m) for m in overdue], MAX_DETAIL_ITEMS),
     }
     if t.format != TournamentFormat.knockout:
         details["points"] = {"win": t.points_win, "draw": t.points_draw, "loss": t.points_loss}
@@ -176,7 +233,7 @@ def build_ai_context(db: Session, user: User, selection: AIContextSelection) -> 
     """Everything the caller selected and may see. Empty when nothing was selected."""
     if selection.is_empty():
         return {}
-    context: dict = {"now_utc": utcnow().strftime("%Y-%m-%d %H:%M")}
+    context: dict = {"now": describe_kickoff(datetime.now().astimezone().isoformat(timespec="minutes"))}
     if selection.tournament_id is not None:
         context["tournament"] = _tournament_details(db, user, selection.tournament_id)
     if AIContextCategory.public_tournaments in selection.categories:
@@ -184,6 +241,7 @@ def build_ai_context(db: Session, user: User, selection: AIContextSelection) -> 
             db, Tournament.status != TournamentStatus.draft, Tournament.hidden_at.is_(None))
     if AIContextCategory.owned_tournaments in selection.categories:
         context["my_tournaments"] = _tournaments(db, Tournament.organizer_id == user.id, pending=True)
+        context["my_teams_waiting_for_approval"] = _waiting_teams(db, user)
     if AIContextCategory.assigned_scorer_matches in selection.categories:
         context["my_assigned_matches"] = _assigned_matches(db, user)
     _fit(context)

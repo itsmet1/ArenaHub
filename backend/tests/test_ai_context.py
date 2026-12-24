@@ -70,7 +70,9 @@ def test_long_lists_report_the_real_total(db):
 
 def test_an_empty_selection_is_sent_as_zero_not_left_out(db):
     context = build(db, "viewer", categories=["assigned_scorer_matches", "owned_tournaments"])
-    assert context["my_assigned_matches"] == {"total": 0, "shown": 0, "items": []}
+    assert context["my_assigned_matches"]["total_matches"] == 0
+    assert context["my_assigned_matches"]["upcoming_next_first"] == {"total": 0, "shown": 0, "items": []}
+    assert context["my_teams_waiting_for_approval"]["total_teams"] == 0
     assert context["my_tournaments"]["total"] == 0
 
 
@@ -102,8 +104,11 @@ def test_my_tournaments_are_only_mine_and_count_pending_teams(db):
     mine = cup(db, "Mine", status=TournamentStatus.registration_open)
     team(db, mine, "In")
     team(db, mine, "Waiting", TeamStatus.pending)
-    cup(db, "Theirs", owner="org2")
-    items = build(db, "org", categories=["owned_tournaments"])["my_tournaments"]["items"]
+    team(db, cup(db, "Theirs", owner="org2"), "Not mine", TeamStatus.pending)
+    context = build(db, "org", categories=["owned_tournaments"])
+    items = context["my_tournaments"]["items"]
+    waiting = context["my_teams_waiting_for_approval"]
+    assert (waiting["total_teams"], waiting["tournaments"]["items"]) == (1, [{"tournament": "Mine", "teams_waiting": 1}])
     assert [(t["name"], t["approved_teams"], t["pending_teams"]) for t in items] == [("Mine", 1, 1)]
 
 
@@ -120,18 +125,18 @@ def test_league_details_match_the_site(db, client):
     match(db, t, a, b, MatchStatus.completed, (3, 1))
     match(db, t, b, c, MatchStatus.completed, (0, 0), position=2)
     match(db, t, c, a, MatchStatus.live, (1, 0), round=2)
-    match(db, t, a, c, round=3, scheduled_at="2027-01-10T15:00:00+06:00", venue="Court 2")
+    match(db, t, a, c, round=3, scheduled_at="2099-01-10T15:00+06:00", venue="Court 2")
     d = build(db, "viewer", tournament_id=t.id)["tournament"]
 
     site = client.get(f"/api/v1/tournaments/{t.id}/standings").json()["table"]
     assert [(r["team"], r["points"]) for r in d["table"]["items"]] == [(r["team_name"], r["points"]) for r in site]
     assert d["table"]["items"][0]["team"] == "Alpha"
     assert (d["venue"], d["rules"]) == ("Main field", "No sliding tackles.")
-    assert [m["outcome"] for m in d["results_latest_first"]["items"]] == ["draw", "Alpha won"]
+    assert [m["outcome"] for m in d["results_latest_first"]["items"]] == ["0-0 draw", "Alpha won 3-1"]
     live = d["live_or_unconfirmed_matches"]["items"][0]
     assert (live["status"], live["home_score"], live["away_score"]) == ("live", 1, 0) and "outcome" not in live
-    upcoming = d["upcoming_matches"]["items"][0]
-    assert upcoming["kickoff"] == "2027-01-10T15:00:00+06:00" and "home_score" not in upcoming
+    upcoming = d["upcoming_matches_next_first"]["items"][0]
+    assert upcoming["kickoff"] == "Sat 10 Jan 2099, 15:00 (UTC+06:00)" and "home_score" not in upcoming
 
 
 def test_groups_format_has_a_table_per_group(db):
@@ -144,7 +149,7 @@ def test_groups_format_has_a_table_per_group(db):
     details = build(db, "viewer", tournament_id=t.id)["tournament"]
     assert [r["team"] for r in details["group_tables"]["A"]["items"]] == ["A1", "A2"]
     assert details["results_latest_first"]["items"][0]["stage"] == "Group A, Matchday 1"
-    assert details["upcoming_matches"]["items"][-1]["home"] is None
+    assert details["upcoming_matches_next_first"]["items"][-1]["home"] is None
 
 
 def test_knockout_has_a_champion_and_no_table(db):
@@ -176,7 +181,7 @@ def test_a_match_without_a_result_is_not_called_a_draw(db):
     assert build(db, "viewer", tournament_id=t.id)["tournament"]["results_latest_first"]["items"][0]["outcome"] == "no result"
 
 
-def test_assigned_matches_are_the_scorers_own_open_ones_first_without_hidden(db):
+def test_assigned_matches_are_the_scorers_own_without_hidden(db):
     scorer = user(db, "scorer").id
     t, hidden = cup(db, "Open"), cup(db, "Hidden", hidden_at=utcnow())
     a, b = team(db, t, "A"), team(db, t, "B")
@@ -184,8 +189,36 @@ def test_assigned_matches_are_the_scorers_own_open_ones_first_without_hidden(db)
     match(db, t, b, a, scorer_id=scorer, position=2)
     match(db, t, a, b, scorer_id=user(db, "scorer2").id, position=3)
     match(db, hidden, team(db, hidden, "X"), team(db, hidden, "Y"), scorer_id=scorer)
-    section = build(db, "scorer", categories=["assigned_scorer_matches"])["my_assigned_matches"]
-    assert [(m["tournament"], m["status"]) for m in section["items"]] == [("Open", "scheduled"), ("Open", "completed")]
+    mine = build(db, "scorer", categories=["assigned_scorer_matches"])["my_assigned_matches"]
+    assert mine["total_matches"] == 2
+    assert [m["tournament"] for m in mine["upcoming_next_first"]["items"]] == ["Open"]
+    assert [m["outcome"] for m in mine["completed"]["items"]] == ["A won 1-0"]
+
+
+def test_overdue_matches_are_not_upcoming_and_the_next_match_is_first(db):
+    t = cup(db)
+    a, b = team(db, t, "A"), team(db, t, "B")
+    scorer = user(db, "scorer").id
+    times = [None, "2099-01-02T10:00+06:00", "2020-01-01T10:00+06:00", "2099-01-02T09:00+06:00"]
+    for i, at in enumerate(times):
+        match(db, t, a, b, position=i, venue=f"Court {i}", scheduled_at=at, scorer_id=scorer)
+    context = build(db, "scorer", tournament_id=t.id, categories=["assigned_scorer_matches"])
+    details, mine = context["tournament"], context["my_assigned_matches"]
+    for upcoming, overdue in (
+        (details["upcoming_matches_next_first"], details["overdue_matches_without_result"]),
+        (mine["upcoming_next_first"], mine["overdue_without_result"]),
+    ):
+        assert [m["venue"] for m in upcoming["items"]] == ["Court 3", "Court 1", "Court 0"]
+        assert [m["venue"] for m in overdue["items"]] == ["Court 2"]
+
+
+def test_outcomes_name_the_winner_first_and_explain_a_tie_break(db):
+    t = cup(db, fmt=TournamentFormat.knockout)
+    a, b = team(db, t, "A"), team(db, t, "B")
+    match(db, t, a, b, MatchStatus.completed, (1, 3))
+    match(db, t, a, b, MatchStatus.completed, (2, 2), position=2, winner_team_id=b.id)
+    items = build(db, "viewer", tournament_id=t.id)["tournament"]["results_latest_first"]["items"]
+    assert [m["outcome"] for m in items] == ["B won a tie-break after 2-2", "B won 3-1"]
 
 
 def test_no_private_data(db):
@@ -208,7 +241,7 @@ def test_a_big_tournament_is_shortened_to_fit_and_says_so(db):
     assert len(text.encode()) <= context_service.MAX_CONTEXT_BYTES
     d = context["tournament"]
     assert d["rules_shortened"] and json.loads(text)["tournament"]["results_latest_first"]["total"] == 31
-    for section in (d["results_latest_first"], d["upcoming_matches"], d["table"], d["teams"]):
+    for section in (d["results_latest_first"], d["upcoming_matches_next_first"], d["table"], d["teams"]):
         assert 0 < section["shown"] == len(section["items"]) < section["total"]
 
 

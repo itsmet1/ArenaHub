@@ -251,6 +251,8 @@ A read-only assistant at `/assistant`. It's off by default, and the menu link on
 - `services/ai/context.py` collects the data: only what the user may see (`services/moderation.py`), with
   tables from `services/standings.py`, and no emails, player names or ids. Long lists are shortened to fit
   the model, and say how many records there really are.
+- What the model gets wrong is worked out in code: the next match, overdue matches, the winner with the
+  score, and teams waiting for approval.
 - The model has no tools: text in, text out. Its answers can be wrong, so the page says to check them.
 - The normal tests use a stand-in. To test the real model:
   `ARENAHUB_RUN_REAL_OLLAMA_TESTS=1 .venv/bin/python -m pytest real_model_tests -q`.

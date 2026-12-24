@@ -640,4 +640,4 @@ Everyone: write tests for their own code, review one PR per day.
 ## 15. Next steps (after 1.0.0)
 1. Rehearse the laptop demo ([`DEMO.md`](DEMO.md): `pnpm demo --reset`, then `pnpm demo:check`), and write the final report from [`REPORT_OUTLINE.md`](REPORT_OUTLINE.md).
 2. If a server and domain become available: deploy with [`deploy/README.md`](../deploy/README.md).
-3. AI helper: try it with the real model on the demo laptop ([`backend/README.md`](../backend/README.md#ai-assistant)) before deciding whether to show it.
+3. AI helper: tested with the real model on the demo laptop. To show it in the demo, switch it on ([`backend/README.md`](../backend/README.md#ai-assistant)) and rehearse the questions.
