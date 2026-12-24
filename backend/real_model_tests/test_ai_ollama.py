@@ -1,6 +1,6 @@
 """Questions to the real model, to check that its answers stick to the data. Not part of the normal suite:
 
-    ollama pull qwen3:8b
+    ollama pull qwen3:8b   (or set ARENAHUB_OLLAMA_MODEL to another installed model)
     ARENAHUB_RUN_REAL_OLLAMA_TESTS=1 .venv/bin/python -m pytest real_model_tests -q
 """
 import os
@@ -94,3 +94,13 @@ def test_the_next_match_is_not_an_overdue_one(client, db, world):
     db.commit()
     reply = ask(client, world, "When and where is the next match?", tournament_id=world["id"])
     assert "New Court" in reply and "2099" in reply and "Old Court" not in reply
+
+
+def test_an_overdue_match_is_not_the_next_match(client, db, world):
+    first = db.query(Match).one()
+    db.add(Match(tournament_id=world["id"], round=2, round_name="Matchday 2", position=2, venue="Old Court",
+                 home_team_id=first.home_team_id, away_team_id=first.away_team_id,
+                 scheduled_at="2020-01-01T15:00+06:00", status=MatchStatus.scheduled))
+    db.commit()
+    reply = ask(client, world, "When is the next match?", tournament_id=world["id"])
+    assert re.search(r"\bno\b|n't|not|none", reply, re.I)

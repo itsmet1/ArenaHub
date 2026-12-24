@@ -133,11 +133,19 @@ def _match(m: Match) -> dict:
         return item
     item["home_score"], item["away_score"] = m.home_score, m.away_score
     if is_cricket(m.tournament.sport):
-        item["home_wickets"], item["away_wickets"] = m.home_wickets, m.away_wickets
+        item["home_wickets_lost"], item["away_wickets_lost"] = m.home_wickets, m.away_wickets
         item["result"] = result_text(m)
     if m.status == MatchStatus.completed:
         item["outcome"] = _outcome(m)
     return item
+
+
+def _next(upcoming: list[Match]) -> dict | str:
+    """The next match in its own field: models otherwise pick an overdue or a later one."""
+    if not upcoming:
+        return "none: no upcoming match"
+    m = upcoming[0]
+    return {"tournament": m.tournament.name, **_match(m), "kickoff_is_set": _kickoff(m) is not None}
 
 
 def _assigned_matches(db: Session, user: User) -> dict:
@@ -153,6 +161,7 @@ def _assigned_matches(db: Session, user: User) -> dict:
 
     return {
         "total_matches": len(rows),
+        "next_match": _next(upcoming),
         "live_or_unconfirmed": section([m for m in rows if m.status in (MatchStatus.live, MatchStatus.finished)]),
         "upcoming_next_first": section(upcoming),
         "overdue_without_result": section(overdue),
@@ -192,6 +201,7 @@ def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
             [_match(m) for m in matches if m.status in (MatchStatus.live, MatchStatus.finished)], MAX_DETAIL_ITEMS),
         "results_latest_first": _section(
             [_match(m) for m in reversed(matches) if m.status == MatchStatus.completed], MAX_DETAIL_ITEMS),
+        "next_match": _next(upcoming),
         "upcoming_matches_next_first": _section([_match(m) for m in upcoming], MAX_DETAIL_ITEMS),
         "overdue_matches_without_result": _section([_match(m) for m in overdue], MAX_DETAIL_ITEMS),
     }

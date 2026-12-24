@@ -172,6 +172,7 @@ def test_cricket_has_wickets_run_rate_and_the_result_line(db):
     db.commit()
     d = build(db, "viewer", tournament_id=t.id)["tournament"]
     assert d["results_latest_first"]["items"][0]["result"] == "CSE won by 23 runs"
+    assert d["results_latest_first"]["items"][0]["home_wickets_lost"] == 6
     assert d["table"]["items"][0]["net_run_rate"] == 1.15
 
 
@@ -210,6 +211,14 @@ def test_overdue_matches_are_not_upcoming_and_the_next_match_is_first(db):
     ):
         assert [m["venue"] for m in upcoming["items"]] == ["Court 3", "Court 1", "Court 0"]
         assert [m["venue"] for m in overdue["items"]] == ["Court 2"]
+    for section in (details, mine):
+        assert section["next_match"]["venue"] == "Court 3" and section["next_match"]["kickoff_is_set"]
+
+
+def test_there_is_no_next_match_when_all_are_overdue(db):
+    t = cup(db)
+    match(db, t, team(db, t, "A"), team(db, t, "B"), scheduled_at="2020-01-01T10:00+06:00")
+    assert build(db, "viewer", tournament_id=t.id)["tournament"]["next_match"] == "none: no upcoming match"
 
 
 def test_outcomes_name_the_winner_first_and_explain_a_tie_break(db):
