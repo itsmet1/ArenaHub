@@ -14,7 +14,7 @@ if os.environ.get("ARENAHUB_RUN_REAL_OLLAMA_TESTS") != "1":
 from app.models import Match, MatchStatus, Role, Team, TeamStatus, Tournament, TournamentFormat, TournamentStatus, User
 from app.security import create_access_token
 
-MISSING = re.compile(r"(n't|not|no|un)\s?(have|available|provided|specified|included|listed|information|known)", re.I)
+MISSING = re.compile(r"(n't|not|no|un)\s?(have|available|provided|specified|included|listed|information|known|set)", re.I)
 
 
 @pytest.fixture
@@ -104,3 +104,16 @@ def test_an_overdue_match_is_not_the_next_match(client, db, world):
     db.commit()
     reply = ask(client, world, "When is the next match?", tournament_id=world["id"])
     assert re.search(r"\bno\b|n't|not|none", reply, re.I)
+    reply = ask(client, world, "Draft an announcement for the next matches.", tournament_id=world["id"])
+    assert re.search(r"\bno\b|n't|not|none", reply, re.I) and "Old Court" not in reply
+
+
+def test_a_venue_is_not_borrowed_from_another_tournament(client, db, world):
+    user = db.query(User).one()
+    for name, venue, status in (("Hall Cup", "Indoor Hall", TournamentStatus.in_progress),
+                                ("Open Cup", None, TournamentStatus.registration_open)):
+        db.add(Tournament(name=name, sport="football", format=TournamentFormat.knockout, status=status,
+                          venue=venue, organizer_id=user.id))
+    db.commit()
+    reply = ask(client, world, "Which tournaments are open for registration?", categories=["public_tournaments"])
+    assert "Open Cup" in reply and "Indoor Hall" not in reply

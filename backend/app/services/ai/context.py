@@ -31,6 +31,9 @@ MAX_RULES_CHARS = 1500
 # With the instructions, the question and the answer this fits the default context window
 # (ARENAHUB_OLLAMA_CONTEXT_TOKENS). A longer prompt would be cut by Ollama without any error.
 MAX_CONTEXT_BYTES = 12_000
+# Said in words: given a null, the model filled in the venue of another tournament.
+NOT_SET = "not set"
+UNDECIDED = "not decided yet"
 
 
 class AIContextAccessError(Exception):
@@ -53,9 +56,9 @@ def _summary(t: Tournament) -> dict:
         "sport": t.sport,
         "format": t.format.value,
         "status": t.status.value,
-        "start_date": t.start_date,
-        "end_date": t.end_date,
-        "venue": t.venue,
+        "start_date": t.start_date or NOT_SET,
+        "end_date": t.end_date or NOT_SET,
+        "venue": t.venue or NOT_SET,
         "approved_teams": _team_count(t, TeamStatus.approved),
         "max_teams": t.max_teams,
     }
@@ -123,11 +126,11 @@ def _outcome(m: Match) -> str:
 def _match(m: Match) -> dict:
     item = {
         "stage": f"Group {m.group_label}, {m.round_name}" if m.group_label else m.round_name,
-        "home": m.home_team.name if m.home_team else None,
-        "away": m.away_team.name if m.away_team else None,
+        "home": m.home_team.name if m.home_team else UNDECIDED,
+        "away": m.away_team.name if m.away_team else UNDECIDED,
         "status": m.status.value,
-        "kickoff": describe_kickoff(m.scheduled_at) if m.scheduled_at else None,
-        "venue": m.venue,
+        "kickoff": describe_kickoff(m.scheduled_at) if m.scheduled_at else NOT_SET,
+        "venue": m.venue or NOT_SET,
     }
     if m.status == MatchStatus.scheduled:
         return item
@@ -138,6 +141,10 @@ def _match(m: Match) -> dict:
     if m.status == MatchStatus.completed:
         item["outcome"] = _outcome(m)
     return item
+
+
+def _overdue(m: Match) -> dict:
+    return {**_match(m), "status": "overdue, result missing"}  # "scheduled" was taken for upcoming
 
 
 def _next(upcoming: list[Match]) -> dict | str:
@@ -156,15 +163,15 @@ def _assigned_matches(db: Session, user: User) -> dict:
     ).all()
     upcoming, overdue = _not_started(rows)
 
-    def section(matches: list[Match]) -> dict:
-        return _section([{"tournament": m.tournament.name, **_match(m)} for m in matches], MAX_LIST_ITEMS)
+    def section(matches: list[Match], describe=_match) -> dict:
+        return _section([{"tournament": m.tournament.name, **describe(m)} for m in matches], MAX_LIST_ITEMS)
 
     return {
         "total_matches": len(rows),
         "next_match": _next(upcoming),
         "live_or_unconfirmed": section([m for m in rows if m.status in (MatchStatus.live, MatchStatus.finished)]),
         "upcoming_next_first": section(upcoming),
-        "overdue_without_result": section(overdue),
+        "overdue_without_result": section(overdue, _overdue),
         "completed": section([m for m in rows if m.status == MatchStatus.completed]),
     }
 
@@ -182,6 +189,28 @@ def _table(rows, cricket: bool) -> dict:
     return _section(items, MAX_DETAIL_ITEMS)
 
 
+def _bracket(t: Tournament, matches: list[Match], approved: list[Team]) -> dict:
+    """Who got how far in the knockout matches. Teams that haven't played yet are still in."""
+    knockout = [m for m in matches if not m.group_label]
+    out = {
+        team.name for m in knockout if m.status == MatchStatus.completed and m.winner_team_id
+        for team in (m.home_team, m.away_team) if team and team.id != m.winner_team_id
+    }
+    reached: dict[str, list[str]] = {}
+    for m in knockout:
+        if t.format == TournamentFormat.knockout and m.round == 1:
+            continue  # everybody starts there
+        names = reached.setdefault(m.round_name, [])
+        names += [team.name for team in (m.home_team, m.away_team) if team]
+    bracket = {
+        "teams_that_reached": {name: _section(teams, MAX_DETAIL_ITEMS) for name, teams in reached.items()},
+        "knocked_out": _section(sorted(out), MAX_DETAIL_ITEMS),
+    }
+    if t.format == TournamentFormat.knockout:
+        bracket["still_in"] = _section(sorted(team.name for team in approved if team.name not in out), MAX_DETAIL_ITEMS)
+    return bracket
+
+
 def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
     t = db.get(Tournament, tournament_id)
     if not can_view(user, t):
@@ -193,7 +222,7 @@ def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
     upcoming, overdue = _not_started(matches)
     details = {
         **_summary(t),
-        "champion": champion,
+        "champion": champion or UNDECIDED,
         "rules": t.rules[:MAX_RULES_CHARS] if t.rules else None,
         "rules_shortened": bool(t.rules and len(t.rules) > MAX_RULES_CHARS),
         "teams": _section(sorted(team.name for team in approved), MAX_DETAIL_ITEMS),
@@ -203,8 +232,10 @@ def _tournament_details(db: Session, user: User, tournament_id: int) -> dict:
             [_match(m) for m in reversed(matches) if m.status == MatchStatus.completed], MAX_DETAIL_ITEMS),
         "next_match": _next(upcoming),
         "upcoming_matches_next_first": _section([_match(m) for m in upcoming], MAX_DETAIL_ITEMS),
-        "overdue_matches_without_result": _section([_match(m) for m in overdue], MAX_DETAIL_ITEMS),
+        "overdue_matches_without_result": _section([_overdue(m) for m in overdue], MAX_DETAIL_ITEMS),
     }
+    if t.format != TournamentFormat.league:
+        details["bracket"] = _bracket(t, matches, approved)
     if t.format != TournamentFormat.knockout:
         details["points"] = {"win": t.points_win, "draw": t.points_draw, "loss": t.points_loss}
         standings = compute_standings(t)

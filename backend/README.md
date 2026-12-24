@@ -252,7 +252,8 @@ A read-only assistant at `/assistant`. It's off by default, and the menu link on
   tables from `services/standings.py`, and no emails, player names or ids. Long lists are shortened to fit
   the model, and say how many records there really are.
 - What the model gets wrong is worked out in code: the next match, overdue matches, the winner with the
-  score, and teams waiting for approval.
+  score, teams waiting for approval, and who is through or out in a bracket. Missing facts are sent as
+  "not set", so it doesn't fill them in from another tournament.
 - The model has no tools: text in, text out. Its answers can be wrong, so the page says to check them.
 - The normal tests use a stand-in. To test the real model:
   `ARENAHUB_RUN_REAL_OLLAMA_TESTS=1 .venv/bin/python -m pytest real_model_tests -q`.

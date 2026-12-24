@@ -149,7 +149,7 @@ def test_groups_format_has_a_table_per_group(db):
     details = build(db, "viewer", tournament_id=t.id)["tournament"]
     assert [r["team"] for r in details["group_tables"]["A"]["items"]] == ["A1", "A2"]
     assert details["results_latest_first"]["items"][0]["stage"] == "Group A, Matchday 1"
-    assert details["upcoming_matches_next_first"]["items"][-1]["home"] is None
+    assert details["upcoming_matches_next_first"]["items"][-1]["home"] == "not decided yet"
 
 
 def test_knockout_has_a_champion_and_no_table(db):
@@ -211,6 +211,7 @@ def test_overdue_matches_are_not_upcoming_and_the_next_match_is_first(db):
     ):
         assert [m["venue"] for m in upcoming["items"]] == ["Court 3", "Court 1", "Court 0"]
         assert [m["venue"] for m in overdue["items"]] == ["Court 2"]
+        assert overdue["items"][0]["status"] == "overdue, result missing"
     for section in (details, mine):
         assert section["next_match"]["venue"] == "Court 3" and section["next_match"]["kickoff_is_set"]
 
@@ -228,6 +229,25 @@ def test_outcomes_name_the_winner_first_and_explain_a_tie_break(db):
     match(db, t, a, b, MatchStatus.completed, (2, 2), position=2, winner_team_id=b.id)
     items = build(db, "viewer", tournament_id=t.id)["tournament"]["results_latest_first"]["items"]
     assert [m["outcome"] for m in items] == ["B won a tie-break after 2-2", "B won 3-1"]
+
+
+def test_missing_facts_are_said_in_words(db):
+    t = cup(db)
+    match(db, t, team(db, t, "A"), team(db, t, "B"))
+    d = build(db, "viewer", tournament_id=t.id)["tournament"]
+    assert (d["venue"], d["start_date"], d["champion"]) == ("not set", "not set", "not decided yet")
+    assert (d["next_match"]["kickoff"], d["next_match"]["venue"]) == ("not set", "not set")
+
+
+def test_the_bracket_says_who_is_through_and_who_is_out(db):
+    t = cup(db, fmt=TournamentFormat.knockout)
+    a, b, c, d = (team(db, t, n) for n in "ABCD")
+    match(db, t, a, b, MatchStatus.completed, (1, 3), round_name="Semi-finals")
+    match(db, t, c, d, position=2, round_name="Semi-finals")
+    match(db, t, b, None, round=2, round_name="Final")
+    bracket = build(db, "viewer", tournament_id=t.id)["tournament"]["bracket"]
+    assert bracket["teams_that_reached"]["Final"]["items"] == ["B"] and len(bracket["teams_that_reached"]) == 1
+    assert bracket["knocked_out"]["items"] == ["A"] and bracket["still_in"]["items"] == ["B", "C", "D"]
 
 
 def test_no_private_data(db):
