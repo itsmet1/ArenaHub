@@ -82,10 +82,11 @@ ArenaHub/
 │   ├── app.spec.ts             every role end to end, the case study run
 │   └── a11y.spec.ts            accessibility (axe) and phone-width checks of 29 pages, keyboard-only run
 ├── loadtest/                   live_match.py: many viewers on one live match (see its README)
+├── scripts/                    demo.mjs (pnpm demo: everything on a laptop for phones), demo-check.mjs
 ├── .github/workflows/ci.yml    CI: tests on PostgreSQL, migration check, build, browser tests, production containers
 ├── CHANGELOG.md                what each version added
 └── docs/                       plan, design notes, this architecture folder,
-                                USER_GUIDE.md (per role), api/ (overview + openapi.json), REPORT_OUTLINE.md
+                                USER_GUIDE.md (per role), api/ (overview + openapi.json), REPORT_OUTLINE.md, DEMO.md
 ```
 
 ## Backend layers

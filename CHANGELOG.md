@@ -63,6 +63,8 @@ The first release. Everything a campus tournament needs, from sign-up to the cha
   automatic HTTPS. See [`deploy/README.md`](deploy/README.md).
 - `python -m app.make_admin` for a new site's first admin, and `deploy/smoke_test.py` to check a running
   site, including a live stream.
+- Without a server: `pnpm demo` runs everything on a laptop for phones on the same Wi-Fi, and
+  `pnpm demo:check` checks it from the phones' side. See [`docs/DEMO.md`](docs/DEMO.md).
 
 ### Documentation
 - [User guide](docs/USER_GUIDE.md) per role, [API overview](docs/api/README.md) with the exported

@@ -47,6 +47,11 @@ Demo accounts after seeding use the password `arena123`: `admin@arenahub.dev` (s
 `scorer@arenahub.dev`, `viewer@arenahub.dev` (follows two tournaments: see `/following`), captains such as `cs@arenahub.dev`. The full list is in the
 backend README.
 
+### For a presentation
+
+`pnpm demo` starts everything at once for phones on the same Wi-Fi or hotspot, and prints a QR code.
+`pnpm demo:check` checks it from the phones' side. See [docs/DEMO.md](docs/DEMO.md).
+
 ### From a phone
 
 - **Watch or use the site:** open `http://<laptop-ip>:3000` on the same Wi-Fi.

@@ -167,8 +167,15 @@ The phone versions can come from `A11Y_SHOTS=<folder> pnpm exec playwright test 
   real RTMP stream.
 
 ### 8. Deployment
-How it runs in production ([`deploy/README.md`](../deploy/README.md)): the four containers, ports,
-HTTPS, backups. The production URL, if it is deployed by the presentation.
+- **The demo runs on a laptop** ([`DEMO.md`](DEMO.md)). `pnpm demo` starts everything, and phones on the
+  same Wi-Fi or hotspot use it in their browser. `pnpm demo:check` proves that phones can browse, score,
+  broadcast a camera and watch, before the presentation.
+- **Production is ready but not hosted** ([`deploy/README.md`](../deploy/README.md)):
+  - four containers with automatic HTTPS;
+  - the ports, backups and updates;
+  - CI builds the containers on every push and checks them from outside, including a real stream.
+
+  Moving to a server means choosing a host and a domain, and running one command.
 
 ### 9. Discussion
 - **9.1 What went well, what was hard.** For example, live latency on phones, WebRTC behind NAT, and
@@ -211,15 +218,16 @@ Top 10, ICC playing conditions (net run rate).
 | 6–7 | **Live demo** | 6:00 | The script below |
 | 8 | Engineering highlights | 1:30 | Fixture generation, net run rate, offline scoring queue, optimistic locking |
 | 9 | Testing | 1:30 | 497 + 81 tests, permission matrix, load test (0.4 s for 200 viewers), accessibility before/after |
-| 10 | Deployment | 0:30 | Four containers, automatic HTTPS, smoke test in CI |
+| 10 | Deployment | 0:30 | Today: one laptop, phones on its Wi-Fi. Ready for a server: four containers, automatic HTTPS, checked in CI |
 | 11 | Process | 0:30 | Six sprints, CI on every push, what each sprint delivered |
 | 12 | Limitations and future work | 0:30 | One server, the AI helper, Redis |
-| 13 | Thank you / questions | | The production URL and the repository |
+| 13 | Thank you / questions | | The repository |
 
 ### Demo script (6 minutes)
 
-Before the talk:
-1. Reseed the demo data (`python -m app.seed`).
+Before the talk (details in [`DEMO.md`](DEMO.md)):
+1. Connect the laptop and the phones to the same hotspot, then run `pnpm demo --reset`.
+   **The scorer's phone must not be the hotspot**: step 3.4 puts it in airplane mode.
 2. Open these four sessions in separate browser profiles: organizer (laptop), scorer (phone),
    viewer (second phone or a narrow window), and an admin tab.
 3. Test the projector and the network.
@@ -243,4 +251,5 @@ Before the talk:
    the confirmed result, with before and after.
 
 **Backup:** if the network fails, play a screen recording of the case-study test
-(`pnpm exec playwright test -g "case study" --headed`), or run the whole thing on `localhost`.
+(`pnpm exec playwright test -g "case study" --headed`), or run the whole thing on the laptop alone at
+`http://localhost:3000`, in separate browser windows.

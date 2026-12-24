@@ -12,7 +12,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "demo": "node scripts/demo.mjs",
+    "demo:check": "node scripts/demo-check.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
